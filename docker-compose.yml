@@ -1,0 +1,27 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: servipc_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: servipc123
+    ports:
+      - "3308:3306"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - servipc_data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: servipc_pma
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+    ports:
+      - "8082:80"
+    depends_on:
+      - db
+
+volumes:
+  servipc_data:
