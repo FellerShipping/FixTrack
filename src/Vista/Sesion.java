@@ -1,30 +1,53 @@
 package Vista;
 
+import Modelo.Usuario;
+import Modelo.UsuarioDAO;
+import java.sql.SQLException;
+
 /**
- * Sesión de demostración (solo interfaz, sin base de datos).
+ * Sesión activa: guarda quién inició sesión y su rol.
+ * Ahora valida contra la base de datos (UsuarioDAO).
  */
 public class Sesion {
 
+    private static int id = 0;
     private static String usuario = "";
+    private static String nombre = "";
     private static String rol = "";
 
-    /** Credenciales fijas de la demo. Devuelve true si son válidas y guarda la sesión. */
-    public static boolean iniciar(String user, String clave) {
-        if (user == null || clave == null) return false;
-        user = user.trim().toLowerCase();
-
-        if (user.equals("admin") && clave.equals("admin"))          { usuario = "admin";     rol = "ADMINISTRADOR"; return true; }
-        if (user.equals("tecnico") && clave.equals("tecnico"))      { usuario = "tecnico";   rol = "TECNICO";       return true; }
-        if (user.equals("recepcion") && clave.equals("recepcion"))  { usuario = "recepcion"; rol = "RECEPCIONISTA"; return true; }
-        return false;
+    /**
+     * @return true si las credenciales son válidas (y guarda la sesión); false si no.
+     * @throws SQLException si no se pudo consultar la base de datos
+     */
+    public static boolean iniciar(String user, String clave) throws SQLException {
+        if (user == null || clave == null || user.trim().isEmpty() || clave.isEmpty()) {
+            return false;
+        }
+        Usuario u = new UsuarioDAO().autenticar(user, clave);
+        if (u == null) {
+            return false;
+        }
+        id = u.id;
+        usuario = u.usuario;
+        nombre = u.nombreCompleto;
+        rol = u.rol;
+        return true;
     }
 
-    public static void cerrar() { usuario = ""; rol = ""; }
+    public static void cerrar() {
+        id = 0;
+        usuario = "";
+        nombre = "";
+        rol = "";
+    }
 
+    public static int getId() { return id; }                 // lo usaremos como id_receptor al crear tickets
     public static String getUsuario() { return usuario; }
+    public static String getNombre() { return nombre; }
     public static String getRol() { return rol; }
 
     public static boolean esAdministrador() { return rol.equals("ADMINISTRADOR"); }
+    public static boolean esGerente() { return rol.equals("GERENTE"); }
     public static boolean esTecnico() { return rol.equals("TECNICO"); }
     public static boolean esRecepcionista() { return rol.equals("RECEPCIONISTA"); }
 }

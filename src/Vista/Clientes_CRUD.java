@@ -1,7 +1,8 @@
 package Vista;
 
+import Modelo.Cliente;
+import Modelo.ClienteDAO;
 import soportetecnico_g7.CambiarEscena;
-import javax.swing.Box;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -17,12 +18,14 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.sql.SQLException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -40,10 +43,8 @@ import javax.swing.table.TableRowSorter;
 
 /**
  * @author GRUPO #1
- * RF01: Gestión de clientes.
- * VERSIÓN SOLO VISUAL (prototipo de interfaz): no guarda, edita ni elimina
- * nada. Los botones y el formulario son solo apariencia; la tabla muestra
- * datos de ejemplo fijos. Solo el buscador filtra, y únicamente lo que se ve.
+ * RF01: Gestión de clientes. Conectado a la base de datos (tabla clientes).
+ * "Dar de baja" marca al cliente como inactivo; no se borra nada.
  */
 public class Clientes_CRUD extends JPanel {
 
@@ -62,12 +63,22 @@ public class Clientes_CRUD extends JPanel {
     private TableRowSorter<DefaultTableModel> filtro;
     private CambiarEscena cambiarEscena;
 
+    // Campos del formulario
     private JTextField txtBuscar;
+    private JTextField txtId;
+    private JComboBox<String> cmbEstado;
+    private JTextField txtNombre;
+    private JTextField txtTelefono;
+    private JTextField txtCorreo;
+    private JTextField txtIdentificacion;
+    private JTextField txtDireccion;
+
+    private final ClienteDAO dao = new ClienteDAO();
 
     public Clientes_CRUD(CambiarEscena cambiarEscena) {
         this.cambiarEscena = cambiarEscena;
         initComponents();
-        cargarDatosEjemplo();
+        cargarTabla();
     }
 
     private void initComponents() {
@@ -140,7 +151,7 @@ public class Clientes_CRUD extends JPanel {
         return p;
     }
 
-    // ---------- Formulario (solo visual) ----------
+    // ---------- Formulario ----------
 
     private JPanel construirFormulario() {
         Tarjeta tarjeta = new Tarjeta();
@@ -160,27 +171,46 @@ public class Clientes_CRUD extends JPanel {
         g.insets = new Insets(0, 0, 14, 18);
         g.anchor = GridBagConstraints.NORTHWEST;
 
-        JTextField txtId = campo();
+        txtId = campo();
         txtId.setEditable(false);
         txtId.setText("0");
-        JComboBox<String> cmbEstado = new JComboBox<>(new String[]{"Activo", "Inactivo"});
+        cmbEstado = new JComboBox<>(new String[]{"Activo", "Inactivo"});
         cmbEstado.setFont(new Font("SansSerif", Font.PLAIN, 14));
         cmbEstado.setPreferredSize(new Dimension(100, 42));
+        txtNombre = campo();
+        txtTelefono = campo();
+        txtCorreo = campo();
+        txtIdentificacion = campo();
+        txtDireccion = campo();
 
         agregarCampo(form, g, 0, 0, "Código", txtId);
         agregarCampo(form, g, 1, 0, "Estado", cmbEstado);
-        agregarCampo(form, g, 0, 1, "Nombre completo", campo());
-        agregarCampo(form, g, 1, 1, "Teléfono", campo());
-        agregarCampo(form, g, 0, 2, "Correo electrónico", campo());
+        agregarCampo(form, g, 0, 1, "Nombre completo", txtNombre);
+        agregarCampo(form, g, 1, 1, "Teléfono", txtTelefono);
+        agregarCampo(form, g, 0, 2, "Correo electrónico", txtCorreo);
+        agregarCampo(form, g, 1, 2, "Identificación (DNI / RTN)", txtIdentificacion);
+        g.gridwidth = 2;
+        agregarCampo(form, g, 0, 3, "Dirección", txtDireccion);
+        g.gridwidth = 1;
         tarjeta.add(form, BorderLayout.CENTER);
 
-        // Botones: solo apariencia, sin ninguna acción asociada
+        // Botones con su acción
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         botones.setOpaque(false);
-        botones.add(new BotonRedondeado("Guardar", Icono.Tipo.GUARDAR, 0));
-        botones.add(new BotonRedondeado("Nuevo", Icono.Tipo.NUEVO, 1));
-        botones.add(new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1));
-        botones.add(new BotonRedondeado("Dar de baja", Icono.Tipo.ELIMINAR, 2));
+
+        BotonRedondeado btnGuardar = new BotonRedondeado("Guardar", Icono.Tipo.GUARDAR, 0);
+        btnGuardar.addActionListener(e -> guardar());
+        BotonRedondeado btnNuevo = new BotonRedondeado("Nuevo", Icono.Tipo.NUEVO, 1);
+        btnNuevo.addActionListener(e -> limpiarFormulario());
+        BotonRedondeado btnCargar = new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1);
+        btnCargar.addActionListener(e -> cargarSeleccionado());
+        BotonRedondeado btnBaja = new BotonRedondeado("Dar de baja", Icono.Tipo.ELIMINAR, 2);
+        btnBaja.addActionListener(e -> darDeBaja());
+
+        botones.add(btnGuardar);
+        botones.add(btnNuevo);
+        botones.add(btnCargar);
+        botones.add(btnBaja);
         tarjeta.add(botones, BorderLayout.SOUTH);
 
         return tarjeta;
@@ -253,7 +283,17 @@ public class Clientes_CRUD extends JPanel {
         tabla = new JTable(modeloTabla);
         estilizarTabla(tabla);
 
-        // El buscador solo filtra lo que se ve; no modifica datos
+        // Doble clic en una fila = cargarla en el formulario
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    cargarSeleccionado();
+                }
+            }
+        });
+
+        // El buscador filtra lo que se ve en la tabla
         filtro = new TableRowSorter<>(modeloTabla);
         tabla.setRowSorter(filtro);
         txtBuscar.getDocument().addDocumentListener(new DocumentListener() {
@@ -323,15 +363,157 @@ public class Clientes_CRUD extends JPanel {
         });
     }
 
-    // ---------- Datos de ejemplo (fijos, solo para que se vea la tabla) ----------
+    // ================= Lógica (base de datos) =================
 
-    private void cargarDatosEjemplo() {
+    /** Vuelve a leer los clientes de la base de datos y llena la tabla. */
+    private void cargarTabla() {
         modeloTabla.setRowCount(0);
-        modeloTabla.addRow(new Object[]{1, "María Eugenia López", "(504) 9865-6566", "mlopez@correo.com", "Activo"});
-        modeloTabla.addRow(new Object[]{2, "Carlos Fernández", "(504) 3490-1234", "cfernandez@correo.com", "Activo"});
-        modeloTabla.addRow(new Object[]{3, "Ana Martínez", "(504) 9922-1100", "amartinez@correo.com", "Inactivo"});
-        modeloTabla.addRow(new Object[]{4, "Jorge Ramírez", "(504) 8811-4520", "jramirez@correo.com", "Activo"});
-        modeloTabla.addRow(new Object[]{5, "Lucía Mendoza", "(504) 9700-3321", "lmendoza@correo.com", "Activo"});
+        try {
+            for (Cliente c : dao.listar()) {
+                modeloTabla.addRow(new Object[]{
+                    c.id,
+                    c.nombre,
+                    c.telefono,
+                    c.correo == null ? "" : c.correo,
+                    c.activo ? "Activo" : "Inactivo"
+                });
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void guardar() {
+        String nombre = txtNombre.getText().trim();
+        String telefono = txtTelefono.getText().trim();
+        String correo = txtCorreo.getText().trim();
+        String identificacion = txtIdentificacion.getText().trim();
+        String direccion = txtDireccion.getText().trim();
+
+        if (nombre.isEmpty()) {
+            aviso("El nombre completo es obligatorio.");
+            txtNombre.requestFocus();
+            return;
+        }
+        if (telefono.isEmpty()) {
+            aviso("El teléfono es obligatorio.");
+            txtTelefono.requestFocus();
+            return;
+        }
+        if (!correo.isEmpty() && !correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            aviso("El correo electrónico no tiene un formato válido.");
+            txtCorreo.requestFocus();
+            return;
+        }
+
+        Cliente c = new Cliente();
+        c.id = Integer.parseInt(txtId.getText().trim());
+        c.nombre = nombre;
+        c.telefono = telefono;
+        // Los campos opcionales vacíos se guardan como NULL (la identificación es UNIQUE)
+        c.correo = correo.isEmpty() ? null : correo;
+        c.identificacion = identificacion.isEmpty() ? null : identificacion;
+        c.direccion = direccion.isEmpty() ? null : direccion;
+        c.activo = "Activo".equals(cmbEstado.getSelectedItem());
+
+        try {
+            if (c.id == 0) {
+                dao.insertar(c);
+                JOptionPane.showMessageDialog(this, "Cliente registrado correctamente.");
+            } else {
+                dao.actualizar(c);
+                JOptionPane.showMessageDialog(this, "Cliente actualizado correctamente.");
+            }
+            limpiarFormulario();
+            cargarTabla();
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void limpiarFormulario() {
+        txtId.setText("0");
+        cmbEstado.setSelectedIndex(0);
+        txtNombre.setText("");
+        txtTelefono.setText("");
+        txtCorreo.setText("");
+        txtIdentificacion.setText("");
+        txtDireccion.setText("");
+        tabla.clearSelection();
+        txtNombre.requestFocus();
+    }
+
+    /** Devuelve el id del cliente seleccionado en la tabla, o -1 si no hay selección. */
+    private int idSeleccionado() {
+        int fila = tabla.getSelectedRow();
+        if (fila < 0) {
+            return -1;
+        }
+        // convertRowIndexToModel es necesario porque la tabla puede estar filtrada por el buscador
+        int filaModelo = tabla.convertRowIndexToModel(fila);
+        return (Integer) modeloTabla.getValueAt(filaModelo, 0);
+    }
+
+    private void cargarSeleccionado() {
+        int id = idSeleccionado();
+        if (id < 0) {
+            aviso("Selecciona un cliente de la tabla primero.");
+            return;
+        }
+        try {
+            Cliente c = dao.buscarPorId(id);
+            if (c == null) {
+                aviso("El cliente ya no existe en la base de datos.");
+                cargarTabla();
+                return;
+            }
+            txtId.setText(String.valueOf(c.id));
+            cmbEstado.setSelectedItem(c.activo ? "Activo" : "Inactivo");
+            txtNombre.setText(c.nombre);
+            txtTelefono.setText(c.telefono);
+            txtCorreo.setText(c.correo == null ? "" : c.correo);
+            txtIdentificacion.setText(c.identificacion == null ? "" : c.identificacion);
+            txtDireccion.setText(c.direccion == null ? "" : c.direccion);
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void darDeBaja() {
+        int id = idSeleccionado();
+        if (id < 0) {
+            aviso("Selecciona un cliente de la tabla primero.");
+            return;
+        }
+        int fila = tabla.convertRowIndexToModel(tabla.getSelectedRow());
+        String nombre = String.valueOf(modeloTabla.getValueAt(fila, 1));
+        int r = JOptionPane.showConfirmDialog(this,
+                "¿Dar de baja a \"" + nombre + "\"?\nQuedará como Inactivo (no se borra).",
+                "Confirmar", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (r != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            dao.cambiarEstado(id, false);
+            limpiarFormulario();
+            cargarTabla();
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void aviso(String mensaje) {
+        JOptionPane.showMessageDialog(this, mensaje, "Aviso", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void mostrarError(Exception ex) {
+        ex.printStackTrace();
+        String mensaje = ex.getMessage();
+        // 1062 = valor duplicado en una columna UNIQUE (aquí solo puede ser la identificación)
+        if (ex instanceof SQLException && ((SQLException) ex).getErrorCode() == 1062) {
+            mensaje = "Ya existe un cliente con esa identificación.";
+        }
+        JOptionPane.showMessageDialog(this, mensaje, "Error", JOptionPane.ERROR_MESSAGE);
     }
 
     // ================= Componentes visuales =================
@@ -376,7 +558,7 @@ public class Clientes_CRUD extends JPanel {
         }
     }
 
-    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. Sin acción. */
+    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. */
     private static class BotonRedondeado extends JButton {
         private final int estilo;
         private boolean encima = false;

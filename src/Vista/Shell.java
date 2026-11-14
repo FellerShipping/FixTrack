@@ -66,7 +66,7 @@ public class Shell extends JPanel {
 
         agregar(sidebar, "Tickets de Soporte", Icono.Tipo.TICKETS, () -> new Tickets_CRUD(cambiarEscena));
 
-        if (Sesion.esAdministrador()) {
+        if (Sesion.esAdministrador() || Sesion.esGerente()) {
             agregar(sidebar, "Reportes (MIS)", Icono.Tipo.REPORTES, () -> new Reportes_MIS(cambiarEscena));
         }
 

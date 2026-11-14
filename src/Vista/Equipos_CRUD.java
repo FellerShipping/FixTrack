@@ -1,7 +1,10 @@
 package Vista;
 
+import Modelo.ClienteDAO;
+import Modelo.Equipo;
+import Modelo.EquipoDAO;
+import Modelo.ItemCombo;
 import soportetecnico_g7.CambiarEscena;
-import javax.swing.Box;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -23,6 +26,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -40,10 +44,8 @@ import javax.swing.table.TableRowSorter;
 
 /**
  * @author GRUPO #1
- * RF02: Registro de equipos asociados a un cliente.
- * VERSIÓN SOLO VISUAL (prototipo de interfaz): no guarda, edita ni elimina
- * nada. Los botones y el formulario son solo apariencia; la tabla muestra
- * datos de ejemplo fijos. Solo el buscador filtra lo que se ve.
+ * RF02: Registro de equipos asociados a un cliente. Conectado a la base de
+ * datos (tabla equipos). "Dar de baja" marca el equipo como inactivo.
  */
 public class Equipos_CRUD extends JPanel {
 
@@ -61,19 +63,30 @@ public class Equipos_CRUD extends JPanel {
     private JTable tabla;
     private TableRowSorter<DefaultTableModel> filtro;
     private CambiarEscena cambiarEscena;
+
+    // Campos del formulario
     private JTextField txtBuscar;
+    private JTextField txtId;
+    private JComboBox<String> cmbEstado;
+    private JComboBox<ItemCombo> cmbCliente;
+    private JComboBox<ItemCombo> cmbTipo;
+    private JTextField txtMarca;
+    private JTextField txtModelo;
+    private JTextField txtSerie;
+
+    private final EquipoDAO dao = new EquipoDAO();
 
     public Equipos_CRUD(CambiarEscena cambiarEscena) {
         this.cambiarEscena = cambiarEscena;
         initComponents();
-        cargarDatosEjemplo();
+        cargarClientes();
+        cargarTabla();
     }
 
     private void initComponents() {
         setLayout(new BorderLayout());
         setBackground(GRIS_CLARO);
 
-        // Contenido de la página (encabezado + formulario + listado), apilado en vertical
         JPanel pagina = new JPanel();
         pagina.setLayout(new BoxLayout(pagina, BoxLayout.Y_AXIS));
         pagina.setBackground(GRIS_CLARO);
@@ -87,7 +100,6 @@ public class Equipos_CRUD extends JPanel {
         formulario.setAlignmentX(LEFT_ALIGNMENT);
         listado.setAlignmentX(LEFT_ALIGNMENT);
 
-        // Alto fijo para el listado: así la tabla siempre tiene espacio para verse
         listado.setPreferredSize(new Dimension(100, 420));
         listado.setMinimumSize(new Dimension(100, 420));
         listado.setMaximumSize(new Dimension(Integer.MAX_VALUE, 420));
@@ -98,10 +110,9 @@ public class Equipos_CRUD extends JPanel {
         pagina.add(Box.createVerticalStrut(22));
         pagina.add(listado);
 
-        // Scroll de toda la página
         JScrollPane scroll = new JScrollPane(pagina);
         scroll.setBorder(null);
-        scroll.getVerticalScrollBar().setUnitIncrement(16);   // rueda del mouse más fluida
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
         scroll.getViewport().setBackground(GRIS_CLARO);
         add(scroll, BorderLayout.CENTER);
     }
@@ -142,7 +153,7 @@ public class Equipos_CRUD extends JPanel {
         return p;
     }
 
-    // ---------- Formulario (solo visual) ----------
+    // ---------- Formulario ----------
 
     private JPanel construirFormulario() {
         Tarjeta tarjeta = new Tarjeta();
@@ -162,28 +173,59 @@ public class Equipos_CRUD extends JPanel {
         g.insets = new Insets(0, 0, 14, 18);
         g.anchor = GridBagConstraints.NORTHWEST;
 
-        JTextField txtId = campo();
+        txtId = campo();
         txtId.setEditable(false);
         txtId.setText("0");
 
+        cmbEstado = new JComboBox<>(new String[]{"Activo", "Inactivo"});
+        cmbEstado.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        cmbEstado.setPreferredSize(new Dimension(100, 42));
+
+        cmbCliente = new JComboBox<>();
+        cmbCliente.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        cmbCliente.setPreferredSize(new Dimension(100, 42));
+
+        // Valores = los que acepta la base de datos; texto = lo que ve el usuario
+        cmbTipo = new JComboBox<>(new ItemCombo[]{
+            new ItemCombo("LAPTOP", "Laptop"),
+            new ItemCombo("ESCRITORIO", "PC de Escritorio"),
+            new ItemCombo("IMPRESORA", "Impresora"),
+            new ItemCombo("RED", "Equipo de red"),
+            new ItemCombo("OTRO", "Otro")
+        });
+        cmbTipo.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        cmbTipo.setPreferredSize(new Dimension(100, 42));
+
+        txtMarca = campo();
+        txtModelo = campo();
+        txtSerie = campo();
+
         agregarCampo(form, g, 0, 0, "Código", txtId);
-        agregarCampo(form, g, 1, 0, "Estado", combo(new String[]{"Activo", "Inactivo"}));
-        agregarCampo(form, g, 0, 1, "Cliente", combo(new String[]{
-            "1 - María Eugenia López", "2 - Carlos Fernández", "4 - Jorge Ramírez"}));
-        agregarCampo(form, g, 1, 1, "Tipo de equipo", combo(new String[]{
-            "Laptop", "PC de Escritorio", "Impresora", "Otro"}));
-        agregarCampo(form, g, 0, 2, "Marca", campo());
-        agregarCampo(form, g, 1, 2, "Modelo", campo());
-        agregarCampo(form, g, 0, 3, "Número de serie", campo());
+        agregarCampo(form, g, 1, 0, "Estado", cmbEstado);
+        agregarCampo(form, g, 0, 1, "Cliente", cmbCliente);
+        agregarCampo(form, g, 1, 1, "Tipo de equipo", cmbTipo);
+        agregarCampo(form, g, 0, 2, "Marca", txtMarca);
+        agregarCampo(form, g, 1, 2, "Modelo", txtModelo);
+        agregarCampo(form, g, 0, 3, "Número de serie", txtSerie);
         tarjeta.add(form, BorderLayout.CENTER);
 
-        // Botones: solo apariencia, sin ninguna acción asociada
+        // Botones con su acción
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         botones.setOpaque(false);
-        botones.add(new BotonRedondeado("Guardar", Icono.Tipo.GUARDAR, 0));
-        botones.add(new BotonRedondeado("Nuevo", Icono.Tipo.NUEVO, 1));
-        botones.add(new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1));
-        botones.add(new BotonRedondeado("Dar de baja", Icono.Tipo.ELIMINAR, 2));
+
+        BotonRedondeado btnGuardar = new BotonRedondeado("Guardar", Icono.Tipo.GUARDAR, 0);
+        btnGuardar.addActionListener(e -> guardar());
+        BotonRedondeado btnNuevo = new BotonRedondeado("Nuevo", Icono.Tipo.NUEVO, 1);
+        btnNuevo.addActionListener(e -> limpiarFormulario());
+        BotonRedondeado btnCargar = new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1);
+        btnCargar.addActionListener(e -> cargarSeleccionado());
+        BotonRedondeado btnBaja = new BotonRedondeado("Dar de baja", Icono.Tipo.ELIMINAR, 2);
+        btnBaja.addActionListener(e -> darDeBaja());
+
+        botones.add(btnGuardar);
+        botones.add(btnNuevo);
+        botones.add(btnCargar);
+        botones.add(btnBaja);
         tarjeta.add(botones, BorderLayout.SOUTH);
 
         return tarjeta;
@@ -200,13 +242,6 @@ public class Equipos_CRUD extends JPanel {
         g.gridx = col;
         g.gridy = fila;
         form.add(celda, g);
-    }
-
-    private JComboBox<String> combo(String[] opciones) {
-        JComboBox<String> c = new JComboBox<>(opciones);
-        c.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        c.setPreferredSize(new Dimension(100, 42));
-        return c;
     }
 
     private JTextField campo() {
@@ -263,7 +298,17 @@ public class Equipos_CRUD extends JPanel {
         tabla = new JTable(modeloTabla);
         estilizarTabla(tabla);
 
-        // El buscador solo filtra lo que se ve; no modifica datos
+        // Doble clic en una fila = cargarla en el formulario
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    cargarSeleccionado();
+                }
+            }
+        });
+
+        // El buscador filtra lo que se ve en la tabla
         filtro = new TableRowSorter<>(modeloTabla);
         tabla.setRowSorter(filtro);
         txtBuscar.getDocument().addDocumentListener(new DocumentListener() {
@@ -334,15 +379,201 @@ public class Equipos_CRUD extends JPanel {
         });
     }
 
-    // ---------- Datos de ejemplo (fijos, solo para que se vea la tabla) ----------
+    // ================= Lógica (base de datos) =================
 
-    private void cargarDatosEjemplo() {
+    /** Llena el desplegable de clientes con los clientes activos de la base de datos. */
+    private void cargarClientes() {
+        cmbCliente.removeAllItems();
+        try {
+            for (ItemCombo item : new ClienteDAO().listarActivosParaCombo()) {
+                cmbCliente.addItem(item);
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    /** Vuelve a leer los equipos de la base de datos y llena la tabla. */
+    private void cargarTabla() {
         modeloTabla.setRowCount(0);
-        modeloTabla.addRow(new Object[]{1, "María Eugenia López", "Laptop", "HP", "Pavilion 15", "SN-HP-001", "Activo"});
-        modeloTabla.addRow(new Object[]{2, "Carlos Fernández", "PC de Escritorio", "Dell", "OptiPlex 3020", "SN-DL-002", "Activo"});
-        modeloTabla.addRow(new Object[]{3, "Jorge Ramírez", "Impresora", "Epson", "L3150", "SN-EP-003", "Activo"});
-        modeloTabla.addRow(new Object[]{4, "María Eugenia López", "Laptop", "Lenovo", "IdeaPad 3", "SN-LN-004", "Inactivo"});
-        modeloTabla.addRow(new Object[]{5, "Lucía Mendoza", "PC de Escritorio", "Asus", "VivoPC", "SN-AS-005", "Activo"});
+        try {
+            for (Equipo e : dao.listar()) {
+                modeloTabla.addRow(new Object[]{
+                    e.id,
+                    e.clienteNombre,
+                    nombreTipo(e.tipo),
+                    e.marca,
+                    e.modelo,
+                    e.serie == null ? "" : e.serie,
+                    e.activo ? "Activo" : "Inactivo"
+                });
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    /** Texto bonito para el tipo guardado en la BD. */
+    private String nombreTipo(String codigo) {
+        if (codigo == null) {
+            return "";
+        }
+        switch (codigo) {
+            case "LAPTOP":     return "Laptop";
+            case "ESCRITORIO": return "PC de Escritorio";
+            case "IMPRESORA":  return "Impresora";
+            case "RED":        return "Equipo de red";
+            case "OTRO":       return "Otro";
+            default:           return codigo;
+        }
+    }
+
+    private void guardar() {
+        ItemCombo cliente = (ItemCombo) cmbCliente.getSelectedItem();
+        ItemCombo tipo = (ItemCombo) cmbTipo.getSelectedItem();
+        String marca = txtMarca.getText().trim();
+        String modelo = txtModelo.getText().trim();
+        String serie = txtSerie.getText().trim();
+
+        if (cliente == null) {
+            aviso("No hay clientes activos. Primero registra un cliente en el módulo de Clientes.");
+            return;
+        }
+        if (marca.isEmpty()) {
+            aviso("La marca es obligatoria.");
+            txtMarca.requestFocus();
+            return;
+        }
+        if (modelo.isEmpty()) {
+            aviso("El modelo es obligatorio.");
+            txtModelo.requestFocus();
+            return;
+        }
+
+        Equipo e = new Equipo();
+        e.id = Integer.parseInt(txtId.getText().trim());
+        e.idCliente = Integer.parseInt(cliente.getValor());
+        e.tipo = tipo.getValor();
+        e.marca = marca;
+        e.modelo = modelo;
+        e.serie = serie.isEmpty() ? null : serie;
+        e.activo = "Activo".equals(cmbEstado.getSelectedItem());
+
+        try {
+            if (e.id == 0) {
+                dao.insertar(e);
+                JOptionPane.showMessageDialog(this, "Equipo registrado correctamente.");
+            } else {
+                dao.actualizar(e);
+                JOptionPane.showMessageDialog(this, "Equipo actualizado correctamente.");
+            }
+            limpiarFormulario();
+            cargarTabla();
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void limpiarFormulario() {
+        txtId.setText("0");
+        cmbEstado.setSelectedIndex(0);
+        if (cmbCliente.getItemCount() > 0) {
+            cmbCliente.setSelectedIndex(0);
+        }
+        cmbTipo.setSelectedIndex(0);
+        txtMarca.setText("");
+        txtModelo.setText("");
+        txtSerie.setText("");
+        tabla.clearSelection();
+        txtMarca.requestFocus();
+    }
+
+    /** Devuelve el id del equipo seleccionado en la tabla, o -1 si no hay selección. */
+    private int idSeleccionado() {
+        int fila = tabla.getSelectedRow();
+        if (fila < 0) {
+            return -1;
+        }
+        // convertRowIndexToModel es necesario porque la tabla puede estar filtrada por el buscador
+        int filaModelo = tabla.convertRowIndexToModel(fila);
+        return (Integer) modeloTabla.getValueAt(filaModelo, 0);
+    }
+
+    private void cargarSeleccionado() {
+        int id = idSeleccionado();
+        if (id < 0) {
+            aviso("Selecciona un equipo de la tabla primero.");
+            return;
+        }
+        try {
+            Equipo e = dao.buscarPorId(id);
+            if (e == null) {
+                aviso("El equipo ya no existe en la base de datos.");
+                cargarTabla();
+                return;
+            }
+            txtId.setText(String.valueOf(e.id));
+            cmbEstado.setSelectedItem(e.activo ? "Activo" : "Inactivo");
+            seleccionarCliente(e);
+            seleccionarPorValor(cmbTipo, e.tipo);
+            txtMarca.setText(e.marca);
+            txtModelo.setText(e.modelo);
+            txtSerie.setText(e.serie == null ? "" : e.serie);
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    /** Selecciona el cliente del equipo; si está inactivo (no está en el desplegable) lo agrega. */
+    private void seleccionarCliente(Equipo e) {
+        String valor = String.valueOf(e.idCliente);
+        if (!seleccionarPorValor(cmbCliente, valor)) {
+            ItemCombo extra = new ItemCombo(valor, e.clienteNombre + " (inactivo)");
+            cmbCliente.addItem(extra);
+            cmbCliente.setSelectedItem(extra);
+        }
+    }
+
+    private boolean seleccionarPorValor(JComboBox<ItemCombo> combo, String valor) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).getValor().equals(valor)) {
+                combo.setSelectedIndex(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void darDeBaja() {
+        int id = idSeleccionado();
+        if (id < 0) {
+            aviso("Selecciona un equipo de la tabla primero.");
+            return;
+        }
+        int fila = tabla.convertRowIndexToModel(tabla.getSelectedRow());
+        String descripcion = modeloTabla.getValueAt(fila, 3) + " " + modeloTabla.getValueAt(fila, 4);
+        int r = JOptionPane.showConfirmDialog(this,
+                "¿Dar de baja el equipo \"" + descripcion + "\"?\nQuedará como Inactivo (no se borra).",
+                "Confirmar", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (r != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            dao.cambiarEstado(id, false);
+            limpiarFormulario();
+            cargarTabla();
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void aviso(String mensaje) {
+        JOptionPane.showMessageDialog(this, mensaje, "Aviso", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void mostrarError(Exception ex) {
+        ex.printStackTrace();
+        JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
     }
 
     // ================= Componentes visuales =================
@@ -387,7 +618,7 @@ public class Equipos_CRUD extends JPanel {
         }
     }
 
-    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. Sin acción. */
+    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. */
     private static class BotonRedondeado extends JButton {
         private final int estilo;
         private boolean encima = false;

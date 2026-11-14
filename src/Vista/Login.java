@@ -172,14 +172,20 @@ public class Login extends JPanel {
 
     // ---------- Lógica (sin cambios) ----------
 
-    // DEMO: valida contra credenciales fijas (clase Sesion), sin base de datos
+    // Valida contra la base de datos (Sesion -> UsuarioDAO)
     private void iniciarSesion() {
         String usuario = txtUsuario.getText();
         String clave = new String(txtClave.getPassword());
 
-        if (!Sesion.iniciar(usuario, clave)) {
-            lblError.setText("Usuario o contraseña incorrectos.");
-            txtClave.setText("");
+        try {
+            if (!Sesion.iniciar(usuario, clave)) {
+                lblError.setText("Usuario o contraseña incorrectos.");
+                txtClave.setText("");
+                return;
+            }
+        } catch (java.sql.SQLException ex) {
+            lblError.setText("No se pudo conectar con la base de datos.");
+            ex.printStackTrace();   // el detalle técnico sale en la consola de VSCode
             return;
         }
 

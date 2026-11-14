@@ -1,5 +1,6 @@
 package Vista;
 
+import Modelo.DashboardDAO;
 import soportetecnico_g7.CambiarEscena;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -9,6 +10,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.RenderingHints;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -19,8 +22,8 @@ import javax.swing.border.EmptyBorder;
 
 /**
  * @author GRUPO #1
- * Menú principal: sidebar con iconos + tarjetas KPI + tickets que requieren
- * atención (solo Técnico/Administrador). RF07. Paleta corporativa ServiPC.
+ * Menú principal: tarjetas KPI + tickets que requieren atención
+ * (solo Técnico/Administrador/Gerente). RF07. Datos leídos de la base de datos.
  */
 public class MenuPrincipal extends JPanel {
 
@@ -30,6 +33,7 @@ public class MenuPrincipal extends JPanel {
     private static final Color GRIS_MEDIO = Color.decode("#6B7280");
     private static final Color GRIS_CLARO = Color.decode("#F3F4F6");
     private static final Color GRIS_OSCURO = Color.decode("#1F2937");
+    private static final Color ROJO = new Color(220, 38, 38);
 
     private CambiarEscena cambiarEscena;
 
@@ -39,13 +43,13 @@ public class MenuPrincipal extends JPanel {
     }
 
     private void initComponents() {
-    setLayout(new BorderLayout());
-    JScrollPane scroll = new JScrollPane(construirContenido());
-    scroll.setBorder(null);
-    scroll.getVerticalScrollBar().setUnitIncrement(16);
-    scroll.getViewport().setBackground(GRIS_CLARO);
-    add(scroll, BorderLayout.CENTER);
-}
+        setLayout(new BorderLayout());
+        JScrollPane scroll = new JScrollPane(construirContenido());
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.getViewport().setBackground(GRIS_CLARO);
+        add(scroll, BorderLayout.CENTER);
+    }
 
     private JPanel construirContenido() {
         JPanel contenedor = new JPanel();
@@ -55,6 +59,23 @@ public class MenuPrincipal extends JPanel {
 
         String usuario = Sesion.getUsuario();
         String rol = Sesion.getRol();
+
+        // ---- Datos desde la base de datos ----
+        String clientes = "-";
+        String equipos = "-";
+        String abiertos = "-";
+        List<DashboardDAO.TicketResumen> pendientes = new ArrayList<>();
+        String errorBD = null;
+        try {
+            DashboardDAO dao = new DashboardDAO();
+            clientes = String.valueOf(dao.clientesActivos());
+            equipos = String.valueOf(dao.equiposRegistrados());
+            abiertos = String.valueOf(dao.ticketsAbiertos());
+            pendientes = dao.ticketsQueRequierenAtencion(5);
+        } catch (Exception ex) {
+            errorBD = ex.getMessage() != null ? ex.getMessage() : ex.toString();
+            ex.printStackTrace();
+        }
 
         // ---- Encabezado con avatar circular ----
         JPanel encabezado = new JPanel();
@@ -94,16 +115,25 @@ public class MenuPrincipal extends JPanel {
         filaKpis.setMaximumSize(new Dimension(Integer.MAX_VALUE, 110));
         filaKpis.setPreferredSize(new Dimension(300, 110));
 
-        // DEMO: datos de ejemplo fijos
-        filaKpis.add(tarjetaKpi("Clientes Activos", "24", AZUL_ELECTRICO, Icono.Tipo.CLIENTES));
-        filaKpis.add(tarjetaKpi("Equipos Registrados", "37", AZUL_MARINO, Icono.Tipo.EQUIPOS));
-        filaKpis.add(tarjetaKpi("Tickets Abiertos", "8", GRIS_OSCURO, Icono.Tipo.TICKETS));
+        filaKpis.add(tarjetaKpi("Clientes Activos", clientes, AZUL_ELECTRICO, Icono.Tipo.CLIENTES));
+        filaKpis.add(tarjetaKpi("Equipos Registrados", equipos, AZUL_MARINO, Icono.Tipo.EQUIPOS));
+        filaKpis.add(tarjetaKpi("Tickets Abiertos", abiertos, GRIS_OSCURO, Icono.Tipo.TICKETS));
 
         contenedor.add(filaKpis);
         contenedor.add(Box.createVerticalStrut(32));
 
-        // Tickets que requieren atención: solo Técnico o Administrador
-        if (Sesion.esTecnico() || Sesion.esAdministrador()) {
+        // Si la base de datos falló, se avisa en pantalla (en vez de romper el menú)
+        if (errorBD != null) {
+            JLabel lblError = new JLabel("<html>No se pudo leer la base de datos: " + errorBD + "</html>");
+            lblError.setFont(new Font("SansSerif", Font.PLAIN, 13));
+            lblError.setForeground(ROJO);
+            lblError.setAlignmentX(LEFT_ALIGNMENT);
+            contenedor.add(lblError);
+            contenedor.add(Box.createVerticalStrut(20));
+        }
+
+        // Tickets que requieren atención: solo Técnico, Administrador o Gerente
+        if (Sesion.esTecnico() || Sesion.esAdministrador() || Sesion.esGerente()) {
             JLabel lblSeccion = new JLabel("Tickets que requieren atención");
             lblSeccion.setFont(new Font("SansSerif", Font.BOLD, 16));
             lblSeccion.setForeground(GRIS_OSCURO);
@@ -111,13 +141,13 @@ public class MenuPrincipal extends JPanel {
             contenedor.add(lblSeccion);
             contenedor.add(Box.createVerticalStrut(12));
 
-            String[][] demo = {
-                {"1", "María Eugenia López", "20/07/2026", "Carlos Rodríguez", "En Diagnostico"},
-                {"2", "Carlos Fernández",    "25/07/2026", "sin técnico asignado", "Recibido"},
-                {"3", "Ana Martínez",        "28/07/2026", "Olman Alemán", "En Reparacion"}
-            };
-            for (String[] t : demo) {
-                contenedor.add(notificacionCompacta(t[0], t[1], t[2], t[3], t[4]));
+            if (pendientes.isEmpty() && errorBD == null) {
+                contenedor.add(filaMensaje("No hay tickets pendientes por atender."));
+                contenedor.add(Box.createVerticalStrut(10));
+            }
+            for (DashboardDAO.TicketResumen t : pendientes) {
+                contenedor.add(notificacionCompacta(String.valueOf(t.id), t.cliente,
+                        t.fecha, t.tecnico, t.estado));
                 contenedor.add(Box.createVerticalStrut(10));
             }
         }
@@ -199,7 +229,7 @@ public class MenuPrincipal extends JPanel {
         return tarjeta;
     }
 
-    /** Notificación: punto de color + info + estado. */
+    /** Notificación: punto de color + info + estado. El estado llega tal cual está en la BD. */
     private JPanel notificacionCompacta(String id, String cliente, String fecha, String tecnico, String estado) {
         Tarjeta fila = new Tarjeta();
         fila.setLayout(new BorderLayout(12, 0));
@@ -212,15 +242,13 @@ public class MenuPrincipal extends JPanel {
         punto.setForeground(colorPorEstado(estado));
         fila.add(punto, BorderLayout.WEST);
 
-        //String textoTecnico = (tecnico == null || tecnico.isEmpty()) ? "sin técnico asignado" : tecnico;
-
         JLabel lblInfo = new JLabel("Ticket #" + id + " — " + cliente
-            + "  ·  ingresó " + fecha + "  ·  " + tecnico);
+                + "  ·  ingresó " + fecha + "  ·  " + tecnico);
         lblInfo.setFont(new Font("SansSerif", Font.PLAIN, 13));
         lblInfo.setForeground(GRIS_OSCURO);
         fila.add(lblInfo, BorderLayout.CENTER);
 
-        JLabel lblEstado = new JLabel(estado);
+        JLabel lblEstado = new JLabel(textoEstado(estado));
         lblEstado.setFont(new Font("SansSerif", Font.BOLD, 12));
         lblEstado.setForeground(colorPorEstado(estado));
         fila.add(lblEstado, BorderLayout.EAST);
@@ -228,21 +256,53 @@ public class MenuPrincipal extends JPanel {
         return fila;
     }
 
-    /** Colores de estado (semáforo): se mantienen aparte de la paleta para que se distingan. */
+    /** Fila simple con un mensaje (por ejemplo, cuando no hay tickets pendientes). */
+    private JPanel filaMensaje(String mensaje) {
+        Tarjeta fila = new Tarjeta();
+        fila.setLayout(new BorderLayout());
+        fila.setBorder(new EmptyBorder(12, 18, 12, 18));
+        fila.setAlignmentX(LEFT_ALIGNMENT);
+        fila.setMaximumSize(new Dimension(Integer.MAX_VALUE, 54));
+        JLabel l = new JLabel(mensaje);
+        l.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        l.setForeground(GRIS_MEDIO);
+        fila.add(l, BorderLayout.CENTER);
+        return fila;
+    }
+
+    /** Convierte el valor de la BD (EN_DIAGNOSTICO) en texto para mostrar (En Diagnóstico). */
+    private String textoEstado(String estado) {
+        if (estado == null) {
+            return "";
+        }
+        switch (estado) {
+            case "RECIBIDO":       return "Recibido";
+            case "EN_DIAGNOSTICO": return "En Diagnóstico";
+            case "EN_REPARACION":  return "En Reparación";
+            case "REPARADO":       return "Reparado";
+            case "NO_REPARADO":    return "No Reparado";
+            case "ENTREGADO":      return "Entregado";
+            default:               return estado;
+        }
+    }
+
+    /** Colores de estado (semáforo). Usa los valores tal como vienen de la BD. */
     private Color colorPorEstado(String estado) {
         if (estado == null) {
             return GRIS_MEDIO;
         }
         switch (estado) {
-            case "Recibido":
+            case "RECIBIDO":
                 return new Color(217, 119, 6);
-            case "En Diagnostico":
+            case "EN_DIAGNOSTICO":
                 return new Color(234, 88, 12);
-            case "En Reparacion":
+            case "EN_REPARACION":
                 return AZUL_ELECTRICO;
-            case "Reparado":
+            case "REPARADO":
                 return new Color(22, 163, 74);
-            case "Entregado":
+            case "NO_REPARADO":
+                return ROJO;
+            case "ENTREGADO":
                 return GRIS_MEDIO;
             default:
                 return GRIS_MEDIO;

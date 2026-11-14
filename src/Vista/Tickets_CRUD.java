@@ -1,7 +1,10 @@
 package Vista;
 
+import Modelo.ClienteDAO;
+import Modelo.ItemCombo;
+import Modelo.Ticket;
+import Modelo.TicketDAO;
 import soportetecnico_g7.CambiarEscena;
-import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -18,12 +21,16 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -31,6 +38,7 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.RowFilter;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
@@ -42,10 +50,8 @@ import javax.swing.table.TableRowSorter;
 
 /**
  * @author GRUPO #1
- * RF03-RF06: Gestión de tickets de soporte.
- * VERSIÓN SOLO VISUAL (prototipo): los botones y formularios son apariencia,
- * la tabla muestra datos de ejemplo fijos. Solo el buscador y las pestañas
- * (cambio de formulario) funcionan.
+ * RF03-RF06: Gestión de tickets de soporte. Conectado a la base de datos
+ * (tickets, historial_estados, diagnosticos y reparaciones).
  */
 public class Tickets_CRUD extends JPanel {
 
@@ -69,10 +75,36 @@ public class Tickets_CRUD extends JPanel {
     private Pestana pestNuevo;
     private Pestana pestDiag;
 
+    // Pestaña "Nuevo ticket"
+    private JComboBox<ItemCombo> cmbCliente;
+    private JComboBox<ItemCombo> cmbEquipo;
+    private JComboBox<ItemCombo> cmbServicio;
+    private JComboBox<ItemCombo> cmbPrioridad;
+    private JTextArea areaFalla;
+    private JTextArea areaObservaciones;
+
+    // Pestaña "Diagnóstico, estado y costo"
+    private JTextField txtTicketSel;
+    private JComboBox<ItemCombo> cmbTecnico;
+    private JComboBox<ItemCombo> cmbEstado;
+    private JTextField txtCostoEstimado;
+    private JTextField txtCostoRevision;
+    private JTextField txtManoObra;
+    private JTextArea areaDiagnostico;
+    private JTextArea areaReparacion;
+
+    /** Número del ticket cargado en la pestaña de diagnóstico (0 = ninguno). */
+    private int idTicketCargado = 0;
+    /** Evita que los desplegables disparen eventos mientras se están llenando. */
+    private boolean cargandoCombos = false;
+
+    private final TicketDAO dao = new TicketDAO();
+
     public Tickets_CRUD(CambiarEscena cambiarEscena) {
         this.cambiarEscena = cambiarEscena;
         initComponents();
-        cargarDatosEjemplo();
+        cargarCombos();
+        cargarTabla();
     }
 
     private void initComponents() {
@@ -145,7 +177,7 @@ public class Tickets_CRUD extends JPanel {
         return p;
     }
 
-    // ---------- Formulario con pestañas (solo visual) ----------
+    // ---------- Formulario con pestañas ----------
 
     private JPanel construirFormulario() {
         Tarjeta tarjeta = new Tarjeta();
@@ -189,17 +221,37 @@ public class Tickets_CRUD extends JPanel {
         form.setOpaque(false);
         GridBagConstraints g = nuevasReglas();
 
-        agregarCampo(form, g, 0, 0, 1, "Cliente", combo(new String[]{
-            "1 - María Eugenia López", "2 - Carlos Fernández", "4 - Jorge Ramírez"}));
-        agregarCampo(form, g, 1, 0, 1, "Equipo recibido", combo(new String[]{
-            "1 - HP Pavilion 15 (SN-HP-001)", "4 - Lenovo IdeaPad 3 (SN-LN-004)"}));
-        agregarCampo(form, g, 0, 1, 2, "Falla reportada", areaTexto(3));
+        cmbCliente = nuevoCombo();
+        cmbEquipo = nuevoCombo();
+        cmbServicio = nuevoCombo();
+        cmbPrioridad = nuevoCombo();
+        cmbPrioridad.addItem(new ItemCombo("BAJA", "Baja"));
+        cmbPrioridad.addItem(new ItemCombo("MEDIA", "Media"));
+        cmbPrioridad.addItem(new ItemCombo("ALTA", "Alta"));
+        cmbPrioridad.setSelectedIndex(1);   // Media por defecto
+
+        // Al cambiar de cliente se recargan sus equipos
+        cmbCliente.addActionListener(e -> cargarEquiposDelCliente());
+
+        areaFalla = nuevaArea();
+        areaObservaciones = nuevaArea();
+
+        agregarCampo(form, g, 0, 0, 1, "Cliente", cmbCliente);
+        agregarCampo(form, g, 1, 0, 1, "Equipo recibido", cmbEquipo);
+        agregarCampo(form, g, 0, 1, 1, "Tipo de servicio", cmbServicio);
+        agregarCampo(form, g, 1, 1, 1, "Prioridad", cmbPrioridad);
+        agregarCampo(form, g, 0, 2, 1, "Falla reportada", conScroll(areaFalla));
+        agregarCampo(form, g, 1, 2, 1, "Observaciones de ingreso (opcional)", conScroll(areaObservaciones));
         panel.add(form, BorderLayout.CENTER);
 
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         botones.setOpaque(false);
-        botones.add(new BotonRedondeado("Crear ticket", Icono.Tipo.GUARDAR, 0));
-        botones.add(new BotonRedondeado("Limpiar", Icono.Tipo.NUEVO, 1));
+        BotonRedondeado btnCrear = new BotonRedondeado("Crear ticket", Icono.Tipo.GUARDAR, 0);
+        btnCrear.addActionListener(e -> crearTicket());
+        BotonRedondeado btnLimpiar = new BotonRedondeado("Limpiar", Icono.Tipo.NUEVO, 1);
+        btnLimpiar.addActionListener(e -> limpiarNuevo());
+        botones.add(btnCrear);
+        botones.add(btnLimpiar);
         BotonRedondeado btnOrden = new BotonRedondeado("Ver orden de ingreso", Icono.Tipo.TICKETS, 1);
         btnOrden.addActionListener(e -> new OrdenIngreso(SwingUtilities.getWindowAncestor(this)).setVisible(true));
         botones.add(btnOrden);
@@ -215,25 +267,46 @@ public class Tickets_CRUD extends JPanel {
         form.setOpaque(false);
         GridBagConstraints g = nuevasReglas();
 
-        JTextField txtTicket = campo();
-        txtTicket.setEditable(false);
-        txtTicket.setText("Ninguno seleccionado");
+        txtTicketSel = campo();
+        txtTicketSel.setEditable(false);
+        txtTicketSel.setText("Ninguno seleccionado");
 
-        agregarCampo(form, g, 0, 0, 1, "Ticket seleccionado", txtTicket);
-        agregarCampo(form, g, 1, 0, 1, "Técnico asignado", combo(new String[]{
-            "Carlos Rodríguez", "Olman Alemán", "Luis Alvarado"}));
-        agregarCampo(form, g, 0, 1, 1, "Estado del servicio", combo(new String[]{
-            "Recibido", "En Diagnostico", "En Reparacion", "Reparado", "Entregado"}));
-        agregarCampo(form, g, 1, 1, 1, "Costo estimado (L.)", campo());
-        agregarCampo(form, g, 0, 2, 1, "Fecha de ingreso (dd/mm/aaaa)", campo());
-        agregarCampo(form, g, 0, 3, 1, "Diagnóstico técnico", areaTexto(3));
-        agregarCampo(form, g, 1, 3, 1, "Reparación realizada", areaTexto(3));
+        cmbTecnico = nuevoCombo();
+        cmbEstado = nuevoCombo();
+        cmbEstado.addItem(new ItemCombo("RECIBIDO", "Recibido"));
+        cmbEstado.addItem(new ItemCombo("EN_DIAGNOSTICO", "En Diagnóstico"));
+        cmbEstado.addItem(new ItemCombo("EN_REPARACION", "En Reparación"));
+        cmbEstado.addItem(new ItemCombo("REPARADO", "Reparado"));
+        cmbEstado.addItem(new ItemCombo("NO_REPARADO", "No Reparado"));
+        cmbEstado.addItem(new ItemCombo("ENTREGADO", "Entregado"));
+
+        txtCostoEstimado = campo();
+        txtCostoRevision = campo();
+        txtManoObra = campo();
+        areaDiagnostico = nuevaArea();
+        areaReparacion = nuevaArea();
+
+        agregarCampo(form, g, 0, 0, 1, "Ticket seleccionado", txtTicketSel);
+        agregarCampo(form, g, 1, 0, 1, "Técnico asignado", cmbTecnico);
+        agregarCampo(form, g, 0, 1, 1, "Estado del servicio", cmbEstado);
+        agregarCampo(form, g, 1, 1, 1, "Costo estimado (L.)", txtCostoEstimado);
+        agregarCampo(form, g, 0, 2, 1, "Costo de revisión (L.)", txtCostoRevision);
+        agregarCampo(form, g, 1, 2, 1, "Mano de obra (L.)", txtManoObra);
+        agregarCampo(form, g, 0, 3, 1, "Diagnóstico técnico", conScroll(areaDiagnostico));
+        agregarCampo(form, g, 1, 3, 1, "Reparación realizada", conScroll(areaReparacion));
         panel.add(form, BorderLayout.CENTER);
 
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         botones.setOpaque(false);
-        botones.add(new BotonRedondeado("Guardar cambios", Icono.Tipo.GUARDAR, 0));
-        botones.add(new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1));
+        BotonRedondeado btnGuardar = new BotonRedondeado("Guardar cambios", Icono.Tipo.GUARDAR, 0);
+        btnGuardar.addActionListener(e -> guardarCambios());
+        BotonRedondeado btnCargar = new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1);
+        btnCargar.addActionListener(e -> cargarSeleccionado());
+        BotonRedondeado btnLimpiar = new BotonRedondeado("Limpiar", Icono.Tipo.NUEVO, 1);
+        btnLimpiar.addActionListener(e -> limpiarSeguimiento());
+        botones.add(btnGuardar);
+        botones.add(btnCargar);
+        botones.add(btnLimpiar);
         panel.add(botones, BorderLayout.SOUTH);
         return panel;
     }
@@ -263,20 +336,24 @@ public class Tickets_CRUD extends JPanel {
         g.gridwidth = 1;
     }
 
-    private JComboBox<String> combo(String[] opciones) {
-        JComboBox<String> c = new JComboBox<>(opciones);
+    private JComboBox<ItemCombo> nuevoCombo() {
+        JComboBox<ItemCombo> c = new JComboBox<>();
         c.setFont(new Font("SansSerif", Font.PLAIN, 14));
         c.setPreferredSize(new Dimension(100, 42));
         return c;
     }
 
-    private JScrollPane areaTexto(int filas) {
-        JTextArea a = new JTextArea(filas, 20);
+    private JTextArea nuevaArea() {
+        JTextArea a = new JTextArea(3, 20);
         a.setFont(new Font("SansSerif", Font.PLAIN, 14));
         a.setForeground(GRIS_OSCURO);
         a.setLineWrap(true);
         a.setWrapStyleWord(true);
         a.setBorder(new EmptyBorder(8, 10, 8, 10));
+        return a;
+    }
+
+    private JScrollPane conScroll(JTextArea a) {
         JScrollPane sp = new JScrollPane(a);
         sp.setBorder(new BordeRedondeado(BORDE));
         sp.setPreferredSize(new Dimension(100, 86));
@@ -337,6 +414,17 @@ public class Tickets_CRUD extends JPanel {
         tabla = new JTable(modeloTabla);
         estilizarTabla(tabla);
 
+        // Doble clic en una fila = cargarla en la pestaña de diagnóstico
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    cargarSeleccionado();
+                }
+            }
+        });
+
+        // El buscador filtra lo que se ve en la tabla
         filtro = new TableRowSorter<>(modeloTabla);
         tabla.setRowSorter(filtro);
         txtBuscar.getDocument().addDocumentListener(new DocumentListener() {
@@ -410,25 +498,347 @@ public class Tickets_CRUD extends JPanel {
         t.getColumnModel().getColumn(7).setMaxWidth(110);
     }
 
+    /** Recibe el texto que se muestra en la tabla (no el código de la BD). */
     private static Color colorPorEstado(String estado) {
         switch (estado) {
             case "Recibido":       return new Color(217, 119, 6);
-            case "En Diagnostico": return new Color(234, 88, 12);
-            case "En Reparacion":  return AZUL_ELECTRICO;
+            case "En Diagnóstico": return new Color(234, 88, 12);
+            case "En Reparación":  return AZUL_ELECTRICO;
             case "Reparado":       return new Color(22, 163, 74);
-            default:               return GRIS_MEDIO;
+            case "No Reparado":    return ROJO;
+            default:               return GRIS_MEDIO;   // Entregado
         }
     }
 
-    // ---------- Datos de ejemplo ----------
+    // ================= Lógica (base de datos) =================
 
-    private void cargarDatosEjemplo() {
+    /** Llena los desplegables que dependen de la base de datos. */
+    private void cargarCombos() {
+        cargandoCombos = true;
+        try {
+            cmbCliente.removeAllItems();
+            for (ItemCombo i : new ClienteDAO().listarActivosParaCombo()) {
+                cmbCliente.addItem(i);
+            }
+            cmbServicio.removeAllItems();
+            for (ItemCombo i : dao.tiposServicio()) {
+                cmbServicio.addItem(i);
+            }
+            cmbTecnico.removeAllItems();
+            cmbTecnico.addItem(new ItemCombo("", "Sin asignar"));
+            for (ItemCombo i : dao.tecnicos()) {
+                cmbTecnico.addItem(i);
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        } finally {
+            cargandoCombos = false;
+        }
+        cargarEquiposDelCliente();
+    }
+
+    /** Llena "Equipo recibido" con los equipos activos del cliente elegido. */
+    private void cargarEquiposDelCliente() {
+        if (cargandoCombos) {
+            return;
+        }
+        cmbEquipo.removeAllItems();
+        ItemCombo cliente = (ItemCombo) cmbCliente.getSelectedItem();
+        if (cliente == null) {
+            return;
+        }
+        try {
+            for (ItemCombo i : dao.equiposActivosDeCliente(Integer.parseInt(cliente.getValor()))) {
+                cmbEquipo.addItem(i);
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    /** Vuelve a leer los tickets de la base de datos y llena la tabla. */
+    private void cargarTabla() {
         modeloTabla.setRowCount(0);
-        modeloTabla.addRow(new Object[]{1, "María Eugenia López", "HP Pavilion 15", "El equipo no enciende", "En Diagnostico", "Carlos Rodríguez", "20/07/2026", "850.00"});
-        modeloTabla.addRow(new Object[]{2, "Carlos Fernández", "Dell OptiPlex 3020", "Pantalla azul constante", "Recibido", "Sin asignar", "25/07/2026", "0.00"});
-        modeloTabla.addRow(new Object[]{3, "Jorge Ramírez", "Epson L3150", "No imprime a color", "En Reparacion", "Olman Alemán", "28/07/2026", "420.00"});
-        modeloTabla.addRow(new Object[]{4, "Lucía Mendoza", "Asus VivoPC", "Lentitud al iniciar", "Reparado", "Luis Alvarado", "02/08/2026", "300.00"});
-        modeloTabla.addRow(new Object[]{5, "María Eugenia López", "Lenovo IdeaPad 3", "Batería no carga", "Entregado", "Carlos Rodríguez", "05/08/2026", "650.00"});
+        try {
+            for (Ticket t : dao.listar()) {
+                // Costo real (revisión + mano de obra + repuestos) si ya hay trabajo registrado;
+                // si no, el costo estimado.
+                BigDecimal costo = (t.costoTotal != null && t.costoTotal.signum() > 0)
+                        ? t.costoTotal
+                        : (t.costoEstimado != null ? t.costoEstimado : BigDecimal.ZERO);
+                modeloTabla.addRow(new Object[]{
+                    t.id,
+                    t.cliente,
+                    t.equipo,
+                    t.falla,
+                    etiquetaEstado(t.estado),
+                    t.tecnico == null ? "Sin asignar" : t.tecnico,
+                    t.fechaIngreso,
+                    formatoMonto(costo)
+                });
+            }
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private String etiquetaEstado(String codigo) {
+        if (codigo == null) {
+            return "";
+        }
+        switch (codigo) {
+            case "RECIBIDO":       return "Recibido";
+            case "EN_DIAGNOSTICO": return "En Diagnóstico";
+            case "EN_REPARACION":  return "En Reparación";
+            case "REPARADO":       return "Reparado";
+            case "NO_REPARADO":    return "No Reparado";
+            case "ENTREGADO":      return "Entregado";
+            default:               return codigo;
+        }
+    }
+
+    private String formatoMonto(BigDecimal v) {
+        return v == null ? "" : String.format(Locale.US, "%.2f", v);
+    }
+
+    // ----- Pestaña "Nuevo ticket" -----
+
+    private void crearTicket() {
+        ItemCombo cliente = (ItemCombo) cmbCliente.getSelectedItem();
+        ItemCombo equipo = (ItemCombo) cmbEquipo.getSelectedItem();
+        ItemCombo servicio = (ItemCombo) cmbServicio.getSelectedItem();
+        ItemCombo prioridad = (ItemCombo) cmbPrioridad.getSelectedItem();
+        String falla = areaFalla.getText().trim();
+        String obs = areaObservaciones.getText().trim();
+
+        if (cliente == null) {
+            aviso("No hay clientes activos. Primero registra un cliente.");
+            return;
+        }
+        if (equipo == null) {
+            aviso("Este cliente no tiene equipos activos. Primero registra su equipo en el módulo de Equipos.");
+            return;
+        }
+        if (servicio == null) {
+            aviso("No hay tipos de servicio disponibles en la base de datos.");
+            return;
+        }
+        if (falla.isEmpty()) {
+            aviso("Describe la falla reportada.");
+            areaFalla.requestFocus();
+            return;
+        }
+
+        try {
+            // El receptor es el usuario que inició sesión
+            int idReceptor = dao.idUsuarioPorLogin(Sesion.getUsuario());
+            if (idReceptor < 0) {
+                aviso("No se encontró en la base de datos al usuario de la sesión.");
+                return;
+            }
+            int idTicket = dao.crear(
+                    Integer.parseInt(equipo.getValor()),
+                    Integer.parseInt(servicio.getValor()),
+                    idReceptor,
+                    falla,
+                    obs.isEmpty() ? null : obs,
+                    prioridad.getValor());
+            JOptionPane.showMessageDialog(this, "Ticket #" + idTicket + " creado correctamente.");
+            limpiarNuevo();
+            cargarTabla();
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void limpiarNuevo() {
+        if (cmbCliente.getItemCount() > 0) {
+            cmbCliente.setSelectedIndex(0);   // esto también recarga sus equipos
+        }
+        if (cmbServicio.getItemCount() > 0) {
+            cmbServicio.setSelectedIndex(0);
+        }
+        cmbPrioridad.setSelectedIndex(1);
+        areaFalla.setText("");
+        areaObservaciones.setText("");
+    }
+
+    // ----- Pestaña "Diagnóstico, estado y costo" -----
+
+    /** Devuelve el número del ticket seleccionado en la tabla, o -1 si no hay selección. */
+    private int idSeleccionado() {
+        int fila = tabla.getSelectedRow();
+        if (fila < 0) {
+            return -1;
+        }
+        // convertRowIndexToModel es necesario porque la tabla puede estar filtrada por el buscador
+        int filaModelo = tabla.convertRowIndexToModel(fila);
+        return (Integer) modeloTabla.getValueAt(filaModelo, 0);
+    }
+
+    private void cargarSeleccionado() {
+        int id = idSeleccionado();
+        if (id < 0) {
+            aviso("Selecciona un ticket de la tabla primero.");
+            return;
+        }
+        try {
+            Ticket t = dao.buscarPorId(id);
+            if (t == null) {
+                aviso("El ticket ya no existe en la base de datos.");
+                cargarTabla();
+                return;
+            }
+            idTicketCargado = t.id;
+            txtTicketSel.setText("#" + t.id + " · " + t.cliente + " · ingresó " + t.fechaIngreso);
+            seleccionarPorValor(cmbEstado, t.estado);
+            seleccionarTecnico(t);
+            txtCostoEstimado.setText(t.costoEstimado == null ? "" : formatoMonto(t.costoEstimado));
+            txtCostoRevision.setText(t.costoRevision == null ? "" : formatoMonto(t.costoRevision));
+            txtManoObra.setText(t.manoObra == null ? "" : formatoMonto(t.manoObra));
+            areaDiagnostico.setText(t.diagnostico == null ? "" : t.diagnostico);
+            areaReparacion.setText(t.trabajoRealizado == null ? "" : t.trabajoRealizado);
+            mostrarPestana("diag");
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    /** Selecciona el técnico del ticket; si ya no es un técnico activo, lo agrega para no perderlo. */
+    private void seleccionarTecnico(Ticket t) {
+        if (t.idTecnico == null) {
+            cmbTecnico.setSelectedIndex(0);   // Sin asignar
+            return;
+        }
+        String valor = String.valueOf(t.idTecnico);
+        if (!seleccionarPorValor(cmbTecnico, valor)) {
+            ItemCombo extra = new ItemCombo(valor, (t.tecnico == null ? "Técnico " + valor : t.tecnico));
+            cmbTecnico.addItem(extra);
+            cmbTecnico.setSelectedItem(extra);
+        }
+    }
+
+    private boolean seleccionarPorValor(JComboBox<ItemCombo> combo, String valor) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).getValor().equals(valor)) {
+                combo.setSelectedIndex(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void guardarCambios() {
+        if (idTicketCargado <= 0) {
+            aviso("Primero carga un ticket: selecciónalo en la tabla y pulsa \"Cargar seleccionado\".");
+            return;
+        }
+
+        ItemCombo estado = (ItemCombo) cmbEstado.getSelectedItem();
+        ItemCombo tecnico = (ItemCombo) cmbTecnico.getSelectedItem();
+
+        BigDecimal estimado;
+        BigDecimal revision;
+        BigDecimal manoObra;
+        try {
+            estimado = leerMonto(txtCostoEstimado, "costo estimado");
+            revision = leerMonto(txtCostoRevision, "costo de revisión");
+            manoObra = leerMonto(txtManoObra, "mano de obra");
+        } catch (IllegalArgumentException ex) {
+            aviso(ex.getMessage());
+            return;
+        }
+
+        String diagnostico = areaDiagnostico.getText().trim();
+        String trabajo = areaReparacion.getText().trim();
+
+        if (diagnostico.isEmpty() && revision != null && revision.signum() > 0) {
+            aviso("Escribe el diagnóstico técnico para poder guardar el costo de revisión.");
+            areaDiagnostico.requestFocus();
+            return;
+        }
+        if (trabajo.isEmpty() && manoObra != null && manoObra.signum() > 0) {
+            aviso("Describe la reparación realizada para poder guardar la mano de obra.");
+            areaReparacion.requestFocus();
+            return;
+        }
+
+        Ticket t = new Ticket();
+        t.id = idTicketCargado;
+        t.estado = estado.getValor();
+        t.idTecnico = tecnico.getValor().isEmpty() ? null : Integer.valueOf(tecnico.getValor());
+        t.costoEstimado = estimado;
+        t.diagnostico = diagnostico.isEmpty() ? null : diagnostico;
+        t.costoRevision = revision;
+        t.trabajoRealizado = trabajo.isEmpty() ? null : trabajo;
+        t.manoObra = manoObra;
+
+        try {
+            int idUsuario = dao.idUsuarioPorLogin(Sesion.getUsuario());
+            if (idUsuario < 0) {
+                aviso("No se encontró en la base de datos al usuario de la sesión.");
+                return;
+            }
+            dao.guardarSeguimiento(t, idUsuario);
+            JOptionPane.showMessageDialog(this, "Ticket #" + t.id + " actualizado correctamente.");
+            limpiarSeguimiento();
+            cargarTabla();
+        } catch (IllegalStateException ex) {
+            // Reglas del negocio (ticket entregado, falta técnico, etc.): solo se avisa
+            aviso(ex.getMessage());
+        } catch (Exception ex) {
+            mostrarError(ex);
+        }
+    }
+
+    private void limpiarSeguimiento() {
+        idTicketCargado = 0;
+        txtTicketSel.setText("Ninguno seleccionado");
+        cmbEstado.setSelectedIndex(0);
+        cmbTecnico.setSelectedIndex(0);
+        txtCostoEstimado.setText("");
+        txtCostoRevision.setText("");
+        txtManoObra.setText("");
+        areaDiagnostico.setText("");
+        areaReparacion.setText("");
+        tabla.clearSelection();
+    }
+
+    /**
+     * Lee un monto del campo. Vacío = null. Lanza IllegalArgumentException con un
+     * mensaje claro si no es un número válido (usar punto decimal: 1200.50).
+     */
+    private BigDecimal leerMonto(JTextField campo, String nombre) {
+        String texto = campo.getText().trim();
+        if (texto.isEmpty()) {
+            return null;
+        }
+        BigDecimal valor;
+        try {
+            valor = new BigDecimal(texto);
+        } catch (NumberFormatException e) {
+            campo.requestFocus();
+            throw new IllegalArgumentException("El " + nombre
+                    + " debe ser un número, con punto decimal y sin comas (ejemplo: 1200.50).");
+        }
+        if (valor.signum() < 0) {
+            campo.requestFocus();
+            throw new IllegalArgumentException("El " + nombre + " no puede ser negativo.");
+        }
+        if (valor.compareTo(new BigDecimal("99999999.99")) > 0) {
+            campo.requestFocus();
+            throw new IllegalArgumentException("El " + nombre + " es demasiado grande.");
+        }
+        return valor.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void aviso(String mensaje) {
+        JOptionPane.showMessageDialog(this, mensaje, "Aviso", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void mostrarError(Exception ex) {
+        ex.printStackTrace();
+        JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
     }
 
     // ================= Componentes visuales =================
@@ -473,7 +883,7 @@ public class Tickets_CRUD extends JPanel {
         }
     }
 
-    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. Sin acción. */
+    /** Botón redondeado con icono. estilo: 0 = principal, 1 = secundario, 2 = peligro. */
     private static class BotonRedondeado extends JButton {
         private final int estilo;
         private boolean encima = false;

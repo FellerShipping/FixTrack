@@ -1,6 +1,6 @@
 services:
   db:
-    image: mysql:8.0
+    image: mysql:9.0
     container_name: servipc_db
     restart: unless-stopped
     environment:
