@@ -5,7 +5,7 @@ import javax.swing.JFrame;
 import java.awt.EventQueue;
 
 /**
- * @author GRUPO #1: - OLMAN GARCIA - DAVID FUENTES - DARWIN RIVAS 
+ * @author GRUPO #1: - OLMAN GARCIA - DAVID FUENTES - DARWIN RIVAS - Angel
  * Punto de entrada del Sistema de Soporte Técnico.
  */
 public class Main {

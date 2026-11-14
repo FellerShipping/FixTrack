@@ -9,8 +9,6 @@ import java.sql.Connection;
 public class BD {
 
     public static Connection abrir() throws Exception {
-        // <-- AJUSTAR: pon aquí LA MISMA línea que ya funciona en
-        //     DashboardDAO.abrirConexion() (lo que va después del return).
         return Conexion.abrir();
     }
 }

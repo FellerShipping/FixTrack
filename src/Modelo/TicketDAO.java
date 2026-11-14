@@ -17,29 +17,75 @@ public class TicketDAO {
 
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    // ===================== Lecturas =====================
-
     /** Todos los tickets, del más nuevo al más antiguo (usa la vista v_tickets_detalle). */
     public List<Ticket> listar() throws Exception {
-        String sql = "SELECT id_ticket, cliente, marca, modelo, falla_reportada, estado, tecnico, "
-                + "fecha_ingreso, costo_estimado, costo_total "
-                + "FROM v_tickets_detalle ORDER BY id_ticket DESC";
+        String sql = "SELECT "
+        + "t.id_ticket, "
+        + "c.nombre_completo AS cliente, "
+        + "c.identificacion, "
+        + "c.telefono, "
+        + "c.correo, "
+        + "e.tipo AS tipo_equipo, "
+        + "e.numero_serie, "
+        + "e.marca, "
+        + "e.modelo, "
+        + "ts.nombre AS tipo_servicio, "
+        + "ur.nombre_completo AS receptor, "
+        + "t.falla_reportada, "
+        + "t.estado, "
+        + "t.id_tecnico, "
+        + "ut.nombre_completo AS tecnico, "
+        + "t.fecha_ingreso, "
+        + "t.costo_estimado, "
+        + "vc.costo_total "
+        + "FROM tickets t "
+        + "INNER JOIN equipos e ON e.id_equipo = t.id_equipo "
+        + "INNER JOIN clientes c ON c.id_cliente = e.id_cliente "
+        + "INNER JOIN tipos_servicio ts ON ts.id_tipo_servicio = t.id_tipo_servicio "
+        + "INNER JOIN usuarios ur ON ur.id_usuario = t.id_receptor "
+        + "LEFT JOIN usuarios ut ON ut.id_usuario = t.id_tecnico "
+        + "INNER JOIN v_costo_ticket vc ON vc.id_ticket = t.id_ticket "
+        + "ORDER BY t.id_ticket DESC";
         List<Ticket> lista = new ArrayList<>();
         try (Connection cn = BD.abrir();
              PreparedStatement ps = cn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 Ticket t = new Ticket();
-                t.id = rs.getInt("id_ticket");
-                t.cliente = rs.getString("cliente");
-                t.equipo = rs.getString("marca") + " " + rs.getString("modelo");
-                t.falla = rs.getString("falla_reportada");
-                t.estado = rs.getString("estado");
-                t.tecnico = rs.getString("tecnico");
-                t.fechaIngreso = rs.getTimestamp("fecha_ingreso").toLocalDateTime().format(FECHA);
-                t.costoEstimado = rs.getBigDecimal("costo_estimado");
-                t.costoTotal = rs.getBigDecimal("costo_total");
-                lista.add(t);
+
+t.id = rs.getInt("id_ticket");
+t.cliente = rs.getString("cliente");
+t.identificacion = rs.getString("identificacion");
+t.telefono = rs.getString("telefono");
+t.correo = rs.getString("correo");
+
+t.tipoEquipo = rs.getString("tipo_equipo");
+t.serie = rs.getString("numero_serie");
+
+String marca = rs.getString("marca");
+String modelo = rs.getString("modelo");
+
+t.equipoDescripcion = marca + " " + modelo;
+t.equipo = t.equipoDescripcion;
+
+t.tipoServicio = rs.getString("tipo_servicio");
+t.receptor = rs.getString("receptor");
+
+t.falla = rs.getString("falla_reportada");
+t.estado = rs.getString("estado");
+
+int idTecnico = rs.getInt("id_tecnico");
+t.idTecnico = rs.wasNull() ? null : idTecnico;
+
+t.tecnico = rs.getString("tecnico");
+
+t.fechaIngreso = rs.getTimestamp("fecha_ingreso")
+        .toLocalDateTime().format(FECHA);
+
+t.costoEstimado = rs.getBigDecimal("costo_estimado");
+t.costoTotal = rs.getBigDecimal("costo_total");
+
+lista.add(t);
             }
         }
         return lista;
@@ -47,40 +93,109 @@ public class TicketDAO {
 
     /** Un ticket con su diagnóstico y reparación (si existen). */
     public Ticket buscarPorId(int id) throws Exception {
-        String sql = "SELECT t.id_ticket, t.id_tecnico, t.falla_reportada, t.observaciones_ingreso, "
-                + "t.prioridad, t.estado, t.costo_estimado, t.fecha_ingreso, "
-                + "c.nombre_completo AS cliente, e.marca, e.modelo, "
-                + "d.descripcion AS diagnostico, d.costo_revision, "
-                + "r.trabajo_realizado, r.mano_obra "
+
+        String sql = "SELECT "
+                + "t.id_ticket, "
+                + "c.nombre_completo AS cliente, "
+                + "c.identificacion, "
+                + "c.telefono, "
+                + "c.correo, "
+                + "e.tipo AS tipo_equipo, "
+                + "e.numero_serie, "
+                + "e.marca, "
+                + "e.modelo, "
+                + "ts.nombre AS tipo_servicio, "
+                + "t.falla_reportada, "
+                + "t.observaciones_ingreso, "
+                + "t.prioridad, "
+                + "t.estado, "
+                + "t.id_tecnico, "
+                + "ut.nombre_completo AS tecnico, "
+                + "t.fecha_ingreso, "
+                + "ur.nombre_completo AS receptor, "
+                + "t.costo_estimado, "
+                + "vc.costo_total, "
+                + "d.descripcion AS diagnostico, "
+                + "d.costo_revision, "
+                + "rp.trabajo_realizado, "
+                + "rp.mano_obra "
                 + "FROM tickets t "
-                + "JOIN equipos e ON e.id_equipo = t.id_equipo "
-                + "JOIN clientes c ON c.id_cliente = e.id_cliente "
+                + "INNER JOIN equipos e ON e.id_equipo = t.id_equipo "
+                + "INNER JOIN clientes c ON c.id_cliente = e.id_cliente "
+                + "INNER JOIN tipos_servicio ts ON ts.id_tipo_servicio = t.id_tipo_servicio "
+                + "INNER JOIN usuarios ur ON ur.id_usuario = t.id_receptor "
+                + "LEFT JOIN usuarios ut ON ut.id_usuario = t.id_tecnico "
                 + "LEFT JOIN diagnosticos d ON d.id_ticket = t.id_ticket "
-                + "LEFT JOIN reparaciones r ON r.id_ticket = t.id_ticket "
+                + "LEFT JOIN reparaciones rp ON rp.id_ticket = t.id_ticket "
+                + "INNER JOIN v_costo_ticket vc ON vc.id_ticket = t.id_ticket "
                 + "WHERE t.id_ticket = ?";
+
         try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
+            PreparedStatement ps = cn.prepareStatement(sql)) {
+
             ps.setInt(1, id);
+
             try (ResultSet rs = ps.executeQuery()) {
+
                 if (!rs.next()) {
                     return null;
                 }
+
                 Ticket t = new Ticket();
+
+                // Identificación del ticket
                 t.id = rs.getInt("id_ticket");
-                int tec = rs.getInt("id_tecnico");
-                t.idTecnico = rs.wasNull() ? null : tec;
+
+                // Datos del cliente
+                t.cliente = rs.getString("cliente");
+                t.identificacion = rs.getString("identificacion");
+                t.telefono = rs.getString("telefono");
+                t.correo = rs.getString("correo");
+
+                // Datos del equipo
+                t.tipoEquipo = rs.getString("tipo_equipo");
+                t.serie = rs.getString("numero_serie");
+
+                String marca = rs.getString("marca");
+                String modelo = rs.getString("modelo");
+
+                t.equipoDescripcion = marca + " " + modelo;
+                t.equipo = t.equipoDescripcion;
+
+                // Servicio solicitado
+                t.tipoServicio = rs.getString("tipo_servicio");
+
+                // Información de recepción
                 t.falla = rs.getString("falla_reportada");
                 t.observaciones = rs.getString("observaciones_ingreso");
                 t.prioridad = rs.getString("prioridad");
                 t.estado = rs.getString("estado");
+
+                // Técnico asignado
+                int idTecnico = rs.getInt("id_tecnico");
+                t.idTecnico = rs.wasNull() ? null : idTecnico;
+
+                t.tecnico = rs.getString("tecnico");
+
+                // Fecha y persona que recibió el equipo
+                t.fechaIngreso = rs.getTimestamp("fecha_ingreso")
+                        .toLocalDateTime()
+                        .format(FECHA);
+
+                t.receptor = rs.getString("receptor");
+
+                // Costos
                 t.costoEstimado = rs.getBigDecimal("costo_estimado");
-                t.fechaIngreso = rs.getTimestamp("fecha_ingreso").toLocalDateTime().format(FECHA);
-                t.cliente = rs.getString("cliente");
-                t.equipo = rs.getString("marca") + " " + rs.getString("modelo");
+                t.costoTotal = rs.getBigDecimal("costo_total");
+
+                // Diagnóstico
                 t.diagnostico = rs.getString("diagnostico");
                 t.costoRevision = rs.getBigDecimal("costo_revision");
+
+                // Reparación
                 t.trabajoRealizado = rs.getString("trabajo_realizado");
                 t.manoObra = rs.getBigDecimal("mano_obra");
+
                 return t;
             }
         }

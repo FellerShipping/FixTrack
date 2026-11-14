@@ -170,8 +170,6 @@ public class Login extends JPanel {
         });
     }
 
-    // ---------- Lógica (sin cambios) ----------
-
     // Valida contra la base de datos (Sesion -> UsuarioDAO)
     private void iniciarSesion() {
         String usuario = txtUsuario.getText();

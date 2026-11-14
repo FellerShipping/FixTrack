@@ -6,7 +6,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Properties;
 
-/** Abre conexiones a MySQL leyendo db.properties (este archivo no se sube a GitHub). */
+/** Abre conexiones a MySQL leyendo db.properties */
 public class Conexion {
 
     private static final Properties P = new Properties();

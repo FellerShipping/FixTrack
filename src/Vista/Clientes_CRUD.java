@@ -44,7 +44,6 @@ import javax.swing.table.TableRowSorter;
 /**
  * @author GRUPO #1
  * RF01: Gestión de clientes. Conectado a la base de datos (tabla clientes).
- * "Dar de baja" marca al cliente como inactivo; no se borra nada.
  */
 public class Clientes_CRUD extends JPanel {
 

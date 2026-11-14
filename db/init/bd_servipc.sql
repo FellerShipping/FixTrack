@@ -14,28 +14,6 @@
 CREATE DATABASE IF NOT EXISTS bd_servipc CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE bd_servipc;
 
-SET FOREIGN_KEY_CHECKS = 0;
-DROP VIEW IF EXISTS v_tickets_detalle;
-DROP VIEW IF EXISTS v_costo_ticket;
-DROP VIEW IF EXISTS v_stock;
-DROP TABLE IF EXISTS historial_estados;
-DROP TABLE IF EXISTS movimientos_inventario;
-DROP TABLE IF EXISTS repuestos_reparacion;
-DROP TABLE IF EXISTS repuestos;
-DROP TABLE IF EXISTS reparaciones;
-DROP TABLE IF EXISTS diagnosticos;
-DROP TABLE IF EXISTS tickets;
-DROP TABLE IF EXISTS tipos_servicio;
-DROP TABLE IF EXISTS equipos;
-DROP TABLE IF EXISTS clientes;
-DROP TABLE IF EXISTS usuarios;
-DROP TABLE IF EXISTS roles;
-SET FOREIGN_KEY_CHECKS = 1;
-
--- ============================================================
--- ESTRUCTURA
--- ============================================================
-
 CREATE TABLE roles (
   id_rol INT AUTO_INCREMENT PRIMARY KEY,
   nombre VARCHAR(25) NOT NULL UNIQUE
@@ -455,11 +433,3 @@ INSERT INTO historial_estados (id_ticket, id_usuario, estado, fecha, observacion
 SELECT t.id_ticket, t.id_receptor, 'ENTREGADO', t.fecha_entrega, 'Equipo entregado al cliente'
 FROM tickets t
 WHERE t.estado = 'ENTREGADO';
-
--- ============================================================
--- Comprobaciones rápidas (opcionales)
--- ============================================================
--- SELECT COUNT(*) FROM tickets;                           -- 22
--- SELECT estado, COUNT(*) FROM tickets GROUP BY estado;   -- gráfica por estado
--- SELECT * FROM v_stock WHERE existencia < stock_minimo;  -- stock bajo
--- SELECT * FROM v_tickets_detalle ORDER BY fecha_ingreso DESC;

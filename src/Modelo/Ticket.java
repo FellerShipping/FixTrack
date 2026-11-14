@@ -8,6 +8,13 @@ import java.math.BigDecimal;
 public class Ticket {
     public int id;
     public String cliente;
+    public String identificacion;
+    public String telefono;
+    public String correo;
+    public String tipoEquipo;
+    public String serie;
+    public String equipoDescripcion;
+    public String tipoServicio;
     public String equipo;               // "Marca Modelo"
     public String falla;
     public String observaciones;        // puede ser null
@@ -16,6 +23,7 @@ public class Ticket {
     public Integer idTecnico;           // null = sin asignar
     public String tecnico;              // nombre del técnico (puede ser null)
     public String fechaIngreso;         // ya formateada dd/MM/yyyy
+    public String receptor;
     public BigDecimal costoEstimado;    // puede ser null
     public BigDecimal costoTotal;       // revisión + mano de obra + repuestos
     public String diagnostico;          // puede ser null

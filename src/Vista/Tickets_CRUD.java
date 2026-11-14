@@ -252,8 +252,38 @@ public class Tickets_CRUD extends JPanel {
         btnLimpiar.addActionListener(e -> limpiarNuevo());
         botones.add(btnCrear);
         botones.add(btnLimpiar);
-        BotonRedondeado btnOrden = new BotonRedondeado("Ver orden de ingreso", Icono.Tipo.TICKETS, 1);
-        btnOrden.addActionListener(e -> new OrdenIngreso(SwingUtilities.getWindowAncestor(this)).setVisible(true));
+        BotonRedondeado btnOrden = new BotonRedondeado(
+    "Ver orden de ingreso", Icono.Tipo.TICKETS, 1
+        );
+
+        btnOrden.addActionListener(e -> {
+            int id = idSeleccionado();
+
+            if (id < 0) {
+                aviso("Selecciona un ticket de la tabla primero.");
+                return;
+            }
+
+            try {
+                Ticket ticket = dao.buscarPorId(id);
+
+                if (ticket == null) {
+                    aviso("No se encontró el ticket en la base de datos.");
+                    return;
+                }
+
+                OrdenIngreso orden = new OrdenIngreso(
+                    SwingUtilities.getWindowAncestor(this),
+                    ticket
+                );
+
+                orden.setVisible(true);
+
+            } catch (Exception ex) {
+                mostrarError(ex);
+            }
+        });
+
         botones.add(btnOrden);
         panel.add(botones, BorderLayout.SOUTH);
         return panel;

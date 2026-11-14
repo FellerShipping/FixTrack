@@ -22,10 +22,6 @@ public class DashboardDAO {
         public String estado; // valor de la BD: RECIBIDO, EN_DIAGNOSTICO, EN_REPARACION
     }
 
-    // =====================================================================
-    // ÚNICA LÍNEA QUE DEBES AJUSTAR: cómo se obtiene la conexión.
-    // Copia aquí exactamente lo que hace tu UsuarioDAO para conectarse.
-    // =====================================================================
     private Connection abrirConexion() throws Exception {
         return Conexion.abrir();   // <-- AJUSTAR (ver Paso 2)
     }

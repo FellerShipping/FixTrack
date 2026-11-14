@@ -14,7 +14,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 
-/** Pantalla de perfil: datos de la sesión y permisos según el rol. Solo visual. */
+/** Pantalla de perfil: datos de la sesión y permisos según el rol. */
 public class Perfil extends JPanel {
 
     private static final Color AZUL_MARINO = Color.decode("#0F2D5B");
