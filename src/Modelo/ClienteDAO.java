@@ -12,23 +12,23 @@ import java.util.List;
 public class ClienteDAO {
 
     private static final String COLUMNAS =
-            "id_cliente, nombre_completo, identificacion, telefono, correo, direccion, activo";
+            "id_cliente, nombre, identificacion, telefono, correo, direccion, estado";
 
     private Cliente mapear(ResultSet rs) throws Exception {
         Cliente c = new Cliente();
         c.id = rs.getInt("id_cliente");
-        c.nombre = rs.getString("nombre_completo");
+        c.nombre = rs.getString("nombre");
         c.identificacion = rs.getString("identificacion");
         c.telefono = rs.getString("telefono");
         c.correo = rs.getString("correo");
         c.direccion = rs.getString("direccion");
-        c.activo = rs.getBoolean("activo");
+        c.activo = "ACTIVO".equals(rs.getString("estado"));
         return c;
     }
 
     /** Todos los clientes (activos e inactivos). */
     public List<Cliente> listar() throws Exception {
-        String sql = "SELECT " + COLUMNAS + " FROM clientes ORDER BY id_cliente";
+        String sql = "SELECT " + COLUMNAS + " FROM clientes ORDER BY nombre";
         List<Cliente> lista = new ArrayList<>();
         try (Connection cn = BD.abrir();
              PreparedStatement ps = cn.prepareStatement(sql);
@@ -51,58 +51,56 @@ public class ClienteDAO {
         }
     }
 
-    public void insertar(Cliente c) throws Exception {
-        String sql = "INSERT INTO clientes (nombre_completo, identificacion, telefono, correo, direccion, activo) "
-                + "VALUES (?,?,?,?,?,?)";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setString(1, c.nombre);
-            ps.setString(2, c.identificacion);
-            ps.setString(3, c.telefono);
-            ps.setString(4, c.correo);
-            ps.setString(5, c.direccion);
-            ps.setBoolean(6, c.activo);
-            ps.executeUpdate();
+    /** Mismas reglas que la versión web. */
+    public static void validar(Cliente c) throws ReglaNegocio {
+        StringBuilder err = new StringBuilder();
+        if (c.nombre == null || c.nombre.isEmpty() || c.nombre.length() > 120) err.append("• El nombre es obligatorio (máximo 120 caracteres).\n");
+        if (c.identificacion != null && c.identificacion.length() > 30) err.append("• La identificación no puede pasar de 30 caracteres.\n");
+        if (c.telefono == null || !c.telefono.matches("[0-9+()\\s-]{7,25}")) err.append("• El teléfono es obligatorio (7 a 25 caracteres: números, espacios, + - ( )).\n");
+        if (c.correo != null && (!c.correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || c.correo.length() > 120)) err.append("• El correo no es válido.\n");
+        if (c.direccion != null && c.direccion.length() > 250) err.append("• La dirección no puede pasar de 250 caracteres.\n");
+        if (err.length() > 0) {
+            throw new ReglaNegocio(err.toString().trim());
         }
     }
 
+    public void insertar(Cliente c) throws Exception {
+        validar(c);
+        BD.ejecutar("INSERT INTO clientes (nombre, identificacion, telefono, correo, direccion, estado) VALUES (?,?,?,?,?,?)",
+                c.nombre, c.identificacion, c.telefono, c.correo, c.direccion, c.activo ? "ACTIVO" : "INACTIVO");
+    }
+
     public void actualizar(Cliente c) throws Exception {
-        String sql = "UPDATE clientes SET nombre_completo=?, identificacion=?, telefono=?, "
-                + "correo=?, direccion=?, activo=? WHERE id_cliente=?";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setString(1, c.nombre);
-            ps.setString(2, c.identificacion);
-            ps.setString(3, c.telefono);
-            ps.setString(4, c.correo);
-            ps.setString(5, c.direccion);
-            ps.setBoolean(6, c.activo);
-            ps.setInt(7, c.id);
-            ps.executeUpdate();
+        validar(c);
+        if (!c.activo) {
+            reglaDesactivar(c.id);
+        }
+        BD.ejecutar("UPDATE clientes SET nombre=?, identificacion=?, telefono=?, correo=?, direccion=?, estado=? WHERE id_cliente=?",
+                c.nombre, c.identificacion, c.telefono, c.correo, c.direccion, c.activo ? "ACTIVO" : "INACTIVO", c.id);
+    }
+
+    /** Regla del negocio: no se desactiva un cliente con tickets abiertos. */
+    private void reglaDesactivar(int id) throws Exception {
+        long abiertos = BD.escalar("SELECT COUNT(*) FROM tickets t JOIN equipos e ON e.id_equipo = t.id_equipo "
+                + "WHERE e.id_cliente = ? AND t.estado IN (" + Catalogos.ABIERTOS + ")", id);
+        if (abiertos > 0) {
+            throw new ReglaNegocio("No se puede desactivar: el cliente tiene " + abiertos + " ticket(s) abierto(s).");
         }
     }
 
     /** "Dar de baja" = marcar inactivo. No se borra, porque tiene equipos y tickets asociados. */
     public void cambiarEstado(int id, boolean activo) throws Exception {
-        String sql = "UPDATE clientes SET activo = ? WHERE id_cliente = ?";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setBoolean(1, activo);
-            ps.setInt(2, id);
-            ps.executeUpdate();
+        if (!activo) {
+            reglaDesactivar(id);
         }
+        BD.ejecutar("UPDATE clientes SET estado = ? WHERE id_cliente = ?", activo ? "ACTIVO" : "INACTIVO", id);
     }
 
     /** Clientes activos para llenar el desplegable de Equipos. */
     public List<ItemCombo> listarActivosParaCombo() throws Exception {
-        String sql = "SELECT id_cliente, nombre_completo FROM clientes WHERE activo = TRUE ORDER BY nombre_completo";
         List<ItemCombo> lista = new ArrayList<>();
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                lista.add(new ItemCombo(String.valueOf(rs.getInt(1)), rs.getString(2)));
-            }
+        for (Fila f : BD.filas("SELECT id_cliente, nombre FROM clientes WHERE estado = 'ACTIVO' ORDER BY nombre")) {
+            lista.add(new ItemCombo(f.str("id_cliente"), f.str("nombre")));
         }
         return lista;
     }

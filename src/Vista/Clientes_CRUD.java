@@ -90,12 +90,15 @@ public class Clientes_CRUD extends JPanel {
         pagina.setBorder(new EmptyBorder(30, 36, 30, 36));
 
         JPanel encabezado = construirEncabezado();
-        JPanel formulario = construirFormulario();
+        boolean puedeEscribir = Util.Permisos.puede("clientes", 'C') || Util.Permisos.puede("clientes", 'E');
+        JPanel formulario = puedeEscribir ? construirFormulario()
+                : UI.nota("Modo consulta: su rol puede ver los clientes, no modificarlos.", UI.AZUL_ELECTRICO);
         JPanel listado = construirListado();
 
         encabezado.setAlignmentX(LEFT_ALIGNMENT);
         formulario.setAlignmentX(LEFT_ALIGNMENT);
         listado.setAlignmentX(LEFT_ALIGNMENT);
+        formulario.setMaximumSize(new Dimension(Integer.MAX_VALUE, formulario.getPreferredSize().height));
 
         listado.setPreferredSize(new Dimension(100, 420));
         listado.setMinimumSize(new Dimension(100, 420));
@@ -139,10 +142,10 @@ public class Clientes_CRUD extends JPanel {
         textos.setLayout(new BoxLayout(textos, BoxLayout.Y_AXIS));
         textos.setOpaque(false);
         JLabel titulo = new JLabel("Gestión de Clientes");
-        titulo.setFont(new Font("SansSerif", Font.BOLD, 26));
+        titulo.setFont(new Font("SansSerif", Font.BOLD, 31 + Util.Letra.EXTRA));
         titulo.setForeground(GRIS_OSCURO);
-        JLabel sub = new JLabel("Registra y administra los datos de contacto de tus clientes");
-        sub.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        JLabel sub = new JLabel(Util.Permisos.puede("clientes", 'C') ? "Registra y administra los datos de contacto de tus clientes" : "Consulta de clientes");
+        sub.setFont(new Font("SansSerif", Font.PLAIN, 16 + Util.Letra.EXTRA));
         sub.setForeground(GRIS_MEDIO);
         textos.add(titulo);
         textos.add(sub);
@@ -158,7 +161,7 @@ public class Clientes_CRUD extends JPanel {
         tarjeta.setBorder(new EmptyBorder(22, 26, 22, 26));
 
         JLabel lblSec = new JLabel("Datos del cliente");
-        lblSec.setFont(new Font("SansSerif", Font.BOLD, 16));
+        lblSec.setFont(new Font("SansSerif", Font.BOLD, 19 + Util.Letra.EXTRA));
         lblSec.setForeground(GRIS_OSCURO);
         tarjeta.add(lblSec, BorderLayout.NORTH);
 
@@ -174,8 +177,8 @@ public class Clientes_CRUD extends JPanel {
         txtId.setEditable(false);
         txtId.setText("0");
         cmbEstado = new JComboBox<>(new String[]{"Activo", "Inactivo"});
-        cmbEstado.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        cmbEstado.setPreferredSize(new Dimension(100, 42));
+        cmbEstado.setFont(new Font("SansSerif", Font.PLAIN, 17 + Util.Letra.EXTRA));
+        cmbEstado.setPreferredSize(new Dimension(100, 42 + Util.Letra.EXTRA));
         txtNombre = campo();
         txtTelefono = campo();
         txtCorreo = campo();
@@ -203,8 +206,9 @@ public class Clientes_CRUD extends JPanel {
         btnNuevo.addActionListener(e -> limpiarFormulario());
         BotonRedondeado btnCargar = new BotonRedondeado("Cargar seleccionado", Icono.Tipo.EDITAR, 1);
         btnCargar.addActionListener(e -> cargarSeleccionado());
-        BotonRedondeado btnBaja = new BotonRedondeado("Dar de baja", Icono.Tipo.ELIMINAR, 2);
+        BotonRedondeado btnBaja = new BotonRedondeado("Activar / desactivar", Icono.Tipo.ACTIVAR, 2);
         btnBaja.addActionListener(e -> darDeBaja());
+        btnBaja.setVisible(Util.Permisos.puede("clientes", 'D'));
 
         botones.add(btnGuardar);
         botones.add(btnNuevo);
@@ -219,7 +223,7 @@ public class Clientes_CRUD extends JPanel {
         JPanel celda = new JPanel(new BorderLayout(0, 6));
         celda.setOpaque(false);
         JLabel l = new JLabel(texto);
-        l.setFont(new Font("SansSerif", Font.BOLD, 12));
+        l.setFont(new Font("SansSerif", Font.BOLD, 15 + Util.Letra.EXTRA));
         l.setForeground(GRIS_MEDIO);
         celda.add(l, BorderLayout.NORTH);
         celda.add(c, BorderLayout.CENTER);
@@ -230,11 +234,11 @@ public class Clientes_CRUD extends JPanel {
 
     private JTextField campo() {
         JTextField c = new JTextField();
-        c.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        c.setFont(new Font("SansSerif", Font.PLAIN, 17 + Util.Letra.EXTRA));
         c.setForeground(GRIS_OSCURO);
         c.setCaretColor(AZUL_ELECTRICO);
         c.setBackground(Color.WHITE);
-        c.setPreferredSize(new Dimension(100, 42));
+        c.setPreferredSize(new Dimension(100, 42 + Util.Letra.EXTRA));
         c.setBorder(BorderFactory.createCompoundBorder(new BordeRedondeado(BORDE), new EmptyBorder(6, 12, 6, 12)));
         c.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
@@ -259,7 +263,7 @@ public class Clientes_CRUD extends JPanel {
         JPanel cabecera = new JPanel(new BorderLayout());
         cabecera.setOpaque(false);
         JLabel lbl = new JLabel("Listado de clientes");
-        lbl.setFont(new Font("SansSerif", Font.BOLD, 16));
+        lbl.setFont(new Font("SansSerif", Font.BOLD, 19 + Util.Letra.EXTRA));
         lbl.setForeground(GRIS_OSCURO);
         cabecera.add(lbl, BorderLayout.WEST);
 
@@ -267,13 +271,13 @@ public class Clientes_CRUD extends JPanel {
         buscador.setOpaque(false);
         buscador.add(new JLabel(new Icono(Icono.Tipo.BUSCAR, 18, GRIS_MEDIO)), BorderLayout.WEST);
         txtBuscar = campo();
-        txtBuscar.setPreferredSize(new Dimension(260, 38));
+        txtBuscar.setPreferredSize(new Dimension(260, 38 + Util.Letra.EXTRA));
         buscador.add(txtBuscar, BorderLayout.CENTER);
         cabecera.add(buscador, BorderLayout.EAST);
         tarjeta.add(cabecera, BorderLayout.NORTH);
 
         modeloTabla = new DefaultTableModel(
-                new Object[]{"ID", "Nombre", "Teléfono", "Correo", "Estado"}, 0) {
+                new Object[]{"ID", "Nombre", "Identificación", "Teléfono", "Correo", "Estado"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -314,9 +318,9 @@ public class Clientes_CRUD extends JPanel {
     }
 
     private void estilizarTabla(JTable t) {
-        t.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        t.setFont(new Font("SansSerif", Font.PLAIN, 16 + Util.Letra.EXTRA));
         t.setForeground(GRIS_OSCURO);
-        t.setRowHeight(38);
+        t.setRowHeight(42 + Util.Letra.EXTRA);
         t.setShowVerticalLines(false);
         t.setShowHorizontalLines(true);
         t.setGridColor(new Color(238, 240, 243));
@@ -326,7 +330,7 @@ public class Clientes_CRUD extends JPanel {
         t.setFillsViewportHeight(true);
 
         JTableHeader h = t.getTableHeader();
-        h.setPreferredSize(new Dimension(100, 40));
+        h.setPreferredSize(new Dimension(100, 44 + Util.Letra.EXTRA));
         h.setReorderingAllowed(false);
         h.setDefaultRenderer(new DefaultTableCellRenderer() {
             @Override
@@ -334,7 +338,7 @@ public class Clientes_CRUD extends JPanel {
                 JLabel l = (JLabel) super.getTableCellRendererComponent(tb, v, false, false, r, c);
                 l.setBackground(AZUL_MARINO);
                 l.setForeground(Color.WHITE);
-                l.setFont(new Font("SansSerif", Font.BOLD, 13));
+                l.setFont(new Font("SansSerif", Font.BOLD, 16 + Util.Letra.EXTRA));
                 l.setBorder(new EmptyBorder(0, 12, 0, 12));
                 l.setOpaque(true);
                 return l;
@@ -350,12 +354,12 @@ public class Clientes_CRUD extends JPanel {
                     l.setBackground(r % 2 == 0 ? Color.WHITE : new Color(249, 250, 251));
                 }
                 l.setForeground(GRIS_OSCURO);
-                l.setFont(new Font("SansSerif", Font.PLAIN, 13));
-                if (c == 4 && v != null) {
+                l.setFont(new Font("SansSerif", Font.PLAIN, 16 + Util.Letra.EXTRA));
+                if (c == 5 && v != null) {
                     boolean activo = v.toString().equals("Activo");
                     l.setText("●  " + v);
                     l.setForeground(activo ? VERDE : GRIS_MEDIO);
-                    l.setFont(new Font("SansSerif", Font.BOLD, 12));
+                    l.setFont(new Font("SansSerif", Font.BOLD, 15 + Util.Letra.EXTRA));
                 }
                 return l;
             }
@@ -372,6 +376,7 @@ public class Clientes_CRUD extends JPanel {
                 modeloTabla.addRow(new Object[]{
                     c.id,
                     c.nombre,
+                    c.identificacion == null ? "—" : c.identificacion,
                     c.telefono,
                     c.correo == null ? "" : c.correo,
                     c.activo ? "Activo" : "Inactivo"
@@ -389,19 +394,9 @@ public class Clientes_CRUD extends JPanel {
         String identificacion = txtIdentificacion.getText().trim();
         String direccion = txtDireccion.getText().trim();
 
-        if (nombre.isEmpty()) {
-            aviso("El nombre completo es obligatorio.");
-            txtNombre.requestFocus();
-            return;
-        }
-        if (telefono.isEmpty()) {
-            aviso("El teléfono es obligatorio.");
-            txtTelefono.requestFocus();
-            return;
-        }
-        if (!correo.isEmpty() && !correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-            aviso("El correo electrónico no tiene un formato válido.");
-            txtCorreo.requestFocus();
+        boolean nuevo = "0".equals(txtId.getText().trim());
+        if (!Util.Permisos.puede("clientes", nuevo ? 'C' : 'E')) {
+            aviso("Su rol no tiene permiso para " + (nuevo ? "registrar" : "editar") + " clientes.");
             return;
         }
 
@@ -431,6 +426,9 @@ public class Clientes_CRUD extends JPanel {
     }
 
     private void limpiarFormulario() {
+        if (txtId == null) {   // modo consulta: no hay formulario
+            return;
+        }
         txtId.setText("0");
         cmbEstado.setSelectedIndex(0);
         txtNombre.setText("");
@@ -454,6 +452,9 @@ public class Clientes_CRUD extends JPanel {
     }
 
     private void cargarSeleccionado() {
+        if (txtId == null) {   // modo consulta: no hay formulario
+            return;
+        }
         int id = idSeleccionado();
         if (id < 0) {
             aviso("Selecciona un cliente de la tabla primero.");
@@ -486,14 +487,16 @@ public class Clientes_CRUD extends JPanel {
         }
         int fila = tabla.convertRowIndexToModel(tabla.getSelectedRow());
         String nombre = String.valueOf(modeloTabla.getValueAt(fila, 1));
+        boolean activo = "Activo".equals(modeloTabla.getValueAt(fila, 5));
         int r = JOptionPane.showConfirmDialog(this,
-                "¿Dar de baja a \"" + nombre + "\"?\nQuedará como Inactivo (no se borra).",
+                (activo ? "¿Desactivar a \"" + nombre + "\"?\nQuedará como Inactivo (no se borra)."
+                        : "¿Activar de nuevo a \"" + nombre + "\"?"),
                 "Confirmar", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
         if (r != JOptionPane.YES_OPTION) {
             return;
         }
         try {
-            dao.cambiarEstado(id, false);
+            dao.cambiarEstado(id, !activo);
             limpiarFormulario();
             cargarTabla();
         } catch (Exception ex) {
@@ -506,13 +509,11 @@ public class Clientes_CRUD extends JPanel {
     }
 
     private void mostrarError(Exception ex) {
-        ex.printStackTrace();
-        String mensaje = ex.getMessage();
-        // 1062 = valor duplicado en una columna UNIQUE (aquí solo puede ser la identificación)
         if (ex instanceof SQLException && ((SQLException) ex).getErrorCode() == 1062) {
-            mensaje = "Ya existe un cliente con esa identificación.";
+            aviso("Ya existe un cliente con esa identificación.");
+            return;
         }
-        JOptionPane.showMessageDialog(this, mensaje, "Error", JOptionPane.ERROR_MESSAGE);
+        UI.error(this, ex);
     }
 
     // ================= Componentes visuales =================
@@ -569,7 +570,7 @@ public class Clientes_CRUD extends JPanel {
             setForeground(fg);
             setIcon(new Icono(tipo, 17, fg));
             setIconTextGap(8);
-            setFont(new Font("SansSerif", Font.BOLD, 13));
+            setFont(new Font("SansSerif", Font.BOLD, 16 + Util.Letra.EXTRA));
             setContentAreaFilled(false);
             setBorderPainted(false);
             setFocusPainted(false);

@@ -107,19 +107,19 @@ public class Login extends JPanel {
         JLabel lblBienvenida = new JLabel("Bienvenido(a)");
         lblBienvenida.setIcon(new Icono(Icono.Tipo.CLIENTES, 34, Color.WHITE));
         lblBienvenida.setIconTextGap(14);   // separación entre icono y texto
-        lblBienvenida.setFont(new Font("SansSerif", Font.BOLD, 30));
+        lblBienvenida.setFont(new Font("SansSerif", Font.BOLD, 35 + Util.Letra.EXTRA));
         lblBienvenida.setForeground(GRIS_CLARO);
         lblBienvenida.setAlignmentX(LEFT_ALIGNMENT);
         formulario.add(lblBienvenida);
 
         JLabel lblSubtitulo = new JLabel("Ingresa tus credenciales para continuar");
-        lblSubtitulo.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        lblSubtitulo.setFont(new Font("SansSerif", Font.PLAIN, 17 + Util.Letra.EXTRA));
         lblSubtitulo.setForeground(new Color(174, 184, 204));
         lblSubtitulo.setAlignmentX(LEFT_ALIGNMENT);
         lblSubtitulo.setBorder(new EmptyBorder(6, 0, 28, 0));
         formulario.add(lblSubtitulo);
 
-        txtUsuario = new CampoTexto("Usuario");
+        txtUsuario = new CampoTexto("Usuario o correo");
         configurarCampo(txtUsuario);
         formulario.add(txtUsuario);
     
@@ -139,7 +139,7 @@ public class Login extends JPanel {
         formulario.add(btnIngresar);
 
         lblError = new JLabel(" ");
-        lblError.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        lblError.setFont(new Font("SansSerif", Font.PLAIN, 16 + Util.Letra.EXTRA));
         lblError.setForeground(new Color(255, 138, 138));
         lblError.setAlignmentX(LEFT_ALIGNMENT);
         lblError.setBorder(new EmptyBorder(14, 0, 0, 0));
@@ -154,7 +154,7 @@ public class Login extends JPanel {
     }
 
     private void configurarCampo(JTextField campo) {
-        campo.setFont(new Font("SansSerif", Font.PLAIN, 16));
+        campo.setFont(new Font("SansSerif", Font.PLAIN, 19 + Util.Letra.EXTRA));
         campo.setForeground(GRIS_OSCURO);
         campo.setCaretColor(AZUL_ELECTRICO);
         campo.setOpaque(false);
@@ -176,7 +176,13 @@ public class Login extends JPanel {
         String clave = new String(txtClave.getPassword());
 
         try {
-            if (!Sesion.iniciar(usuario, clave)) {
+            Sesion.Resultado r = Sesion.iniciar(usuario, clave);
+            if (r == Sesion.Resultado.BLOQUEADO) {
+                lblError.setText("Demasiados intentos fallidos. Espere 5 minutos.");
+                txtClave.setText("");
+                return;
+            }
+            if (r == Sesion.Resultado.INCORRECTO) {
                 lblError.setText("Usuario o contraseña incorrectos.");
                 txtClave.setText("");
                 return;
@@ -252,7 +258,7 @@ public class Login extends JPanel {
 
         BotonRedondeado(String texto) {
             super(texto);
-            setFont(new Font("SansSerif", Font.BOLD, 16));
+            setFont(new Font("SansSerif", Font.BOLD, 19 + Util.Letra.EXTRA));
             setForeground(Color.WHITE);
             setContentAreaFilled(false);
             setBorderPainted(false);
