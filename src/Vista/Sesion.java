@@ -6,44 +6,71 @@ import java.sql.SQLException;
 
 /**
  * Sesión activa: guarda quién inició sesión y su rol.
- * Ahora valida contra la base de datos (UsuarioDAO).
+ * Valida contra la base de datos (UsuarioDAO). Después de 5 intentos fallidos
+ * se bloquea el ingreso durante 5 minutos (igual que la versión web).
  */
 public class Sesion {
 
     private static int id = 0;
     private static String usuario = "";
     private static String nombre = "";
+    private static String correo = "";
     private static String rol = "";
 
+    private static int intentos = 0;
+    private static long bloqueoHasta = 0;
+
+    /** Resultado del intento de inicio de sesión. */
+    public enum Resultado { CORRECTO, INCORRECTO, BLOQUEADO }
+
     /**
-     * @return true si las credenciales son válidas (y guarda la sesión); false si no.
      * @throws SQLException si no se pudo consultar la base de datos
      */
-    public static boolean iniciar(String user, String clave) throws SQLException {
+    public static Resultado iniciar(String user, String clave) throws SQLException {
+        if (System.currentTimeMillis() < bloqueoHasta) {
+            return Resultado.BLOQUEADO;
+        }
         if (user == null || clave == null || user.trim().isEmpty() || clave.isEmpty()) {
-            return false;
+            return Resultado.INCORRECTO;
         }
-        Usuario u = new UsuarioDAO().autenticar(user, clave);
+        Usuario u;
+        try {
+            u = new UsuarioDAO().autenticar(user, clave);
+        } catch (SQLException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SQLException(e.getMessage(), e);
+        }
         if (u == null) {
-            return false;
+            intentos++;
+            if (intentos >= 5) {
+                intentos = 0;
+                bloqueoHasta = System.currentTimeMillis() + 5 * 60 * 1000;
+                return Resultado.BLOQUEADO;
+            }
+            return Resultado.INCORRECTO;
         }
+        intentos = 0;
         id = u.id;
         usuario = u.usuario;
         nombre = u.nombreCompleto;
+        correo = u.correo;
         rol = u.rol;
-        return true;
+        return Resultado.CORRECTO;
     }
 
     public static void cerrar() {
         id = 0;
         usuario = "";
         nombre = "";
+        correo = "";
         rol = "";
     }
 
-    public static int getId() { return id; }                 // lo usaremos como id_receptor al crear tickets
+    public static int getId() { return id; }                 // se usa como id_receptor al crear tickets
     public static String getUsuario() { return usuario; }
     public static String getNombre() { return nombre; }
+    public static String getCorreo() { return correo; }
     public static String getRol() { return rol; }
 
     public static boolean esAdministrador() { return rol.equals("ADMINISTRADOR"); }

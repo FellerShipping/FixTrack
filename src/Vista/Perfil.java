@@ -1,121 +1,102 @@
 package Vista;
 
+import Modelo.Catalogos;
+import Modelo.UsuarioDAO;
+import Util.Permisos;
 import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JLabel;
+import java.awt.GridLayout;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.JPanel;
-import javax.swing.border.EmptyBorder;
+import javax.swing.JPasswordField;
 
-/** Pantalla de perfil: datos de la sesión y permisos según el rol. */
+/**
+ * Mi perfil: datos de la sesión, lo que el rol puede hacer y cambio de la propia contraseña.
+ */
 public class Perfil extends JPanel {
-
-    private static final Color AZUL_MARINO = Color.decode("#0F2D5B");
-    private static final Color AZUL_ELECTRICO = Color.decode("#007BFF");
-    private static final Color GRIS_MEDIO = Color.decode("#6B7280");
-    private static final Color GRIS_CLARO = Color.decode("#F3F4F6");
-    private static final Color GRIS_OSCURO = Color.decode("#1F2937");
-    private static final Color BORDE = new Color(224, 227, 232);
 
     public Perfil() {
         setLayout(new BorderLayout());
-        setBackground(GRIS_CLARO);
-        setBorder(new EmptyBorder(30, 36, 30, 36));
+        setBackground(UI.GRIS_CLARO);
+        JPanel pagina = UI.pagina();
+        UI.apilar(pagina, UI.encabezado(Icono.Tipo.CLIENTES, "Mi perfil", Sesion.getNombre()), 22);
 
-        JLabel titulo = new JLabel("Mi perfil");
-        titulo.setFont(new Font("SansSerif", Font.BOLD, 26));
-        titulo.setForeground(GRIS_OSCURO);
-        titulo.setBorder(new EmptyBorder(0, 0, 22, 0));
-        add(titulo, BorderLayout.NORTH);
-
-        JPanel tarjeta = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(Color.WHITE);
-                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
-                g2.setColor(BORDE);
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
-                g2.dispose();
-            }
-        };
-        tarjeta.setOpaque(false);
-        tarjeta.setLayout(new BoxLayout(tarjeta, BoxLayout.Y_AXIS));
-        tarjeta.setBorder(new EmptyBorder(28, 32, 28, 32));
-
-        String usuario = Sesion.getUsuario();
-        String rol = Sesion.getRol();
-
-        tarjeta.add(avatar(usuario));
-        tarjeta.add(Box.createVerticalStrut(14));
-        tarjeta.add(etiqueta(usuario, 22, true, GRIS_OSCURO));
-        tarjeta.add(etiqueta(rol, 13, false, AZUL_ELECTRICO));
-        tarjeta.add(Box.createVerticalStrut(24));
-        tarjeta.add(etiqueta("Permisos de este rol", 14, true, GRIS_OSCURO));
-        tarjeta.add(Box.createVerticalStrut(8));
-        for (String p : permisos(rol)) {
-            tarjeta.add(etiqueta("✓  " + p, 13, false, GRIS_MEDIO));
-            tarjeta.add(Box.createVerticalStrut(5));
+        JPanel dos = new UI.Bloque(new GridLayout(1, 2, 16, 0));
+        dos.add(UI.seccion("Datos de la sesión", UI.datos(1,
+                "Nombre", Sesion.getNombre(), "Usuario", Sesion.getUsuario(), "Correo", Sesion.getCorreo(),
+                "Rol", Catalogos.texto(Catalogos.ROLES, Sesion.getRol()))));
+        JPanel lista = UI.columna();
+        for (String p : permisos()) {
+            lista.add(UI.etiqueta("✓  " + p, 16, false, UI.GRIS_OSCURO));
+            lista.add(javax.swing.Box.createVerticalStrut(6));
         }
-
-        JPanel contenedor = new JPanel(new BorderLayout());
-        contenedor.setOpaque(false);
-        tarjeta.setPreferredSize(new Dimension(420, 380));
-        JPanel izq = new JPanel(new BorderLayout());
-        izq.setOpaque(false);
-        izq.add(tarjeta, BorderLayout.NORTH);
-        contenedor.add(izq, BorderLayout.WEST);
-        add(contenedor, BorderLayout.CENTER);
+        dos.add(UI.seccion("Lo que puede hacer su rol", lista));
+        UI.apilar(pagina, dos, 18);
+        UI.apilar(pagina, cambioClave(), 0);
+        add(UI.conScroll(pagina), BorderLayout.CENTER);
     }
 
-    private String[] permisos(String rol) {
-        switch (rol) {
-            case "ADMINISTRADOR":
-                return new String[]{"Gestionar clientes y equipos", "Crear y atender tickets", "Ver reportes (MIS)"};
-            case "TECNICO":
-                return new String[]{"Ver tickets", "Registrar diagnóstico y reparación", "Actualizar estado y costo"};
-            default:
-                return new String[]{"Registrar clientes y equipos", "Crear tickets de ingreso"};
-        }
-    }
-
-    private JLabel etiqueta(String texto, int size, boolean negrita, Color color) {
-        JLabel l = new JLabel(texto);
-        l.setFont(new Font("SansSerif", negrita ? Font.BOLD : Font.PLAIN, size));
-        l.setForeground(color);
-        l.setAlignmentX(LEFT_ALIGNMENT);
+    private List<String> permisos() {
+        List<String> l = new ArrayList<>();
+        agregar(l, "clientes", "clientes");
+        agregar(l, "equipos", "equipos");
+        if (Permisos.puede("tickets", 'C')) l.add("Registrar el ingreso de equipos (tickets)");
+        if (Permisos.puede("tickets", 'E')) l.add("Gestionar todos los tickets y asignar técnicos");
+        if (Permisos.puede("tickets", 'G')) l.add("Registrar diagnóstico y reparación de sus tickets");
+        if (Permisos.puede("tickets", 'P')) l.add("Generar presupuestos y registrar la respuesta del cliente");
+        if (Permisos.puede("tickets", 'X')) l.add("Entregar equipos y emitir facturas");
+        if (Permisos.puede("tickets") && !Permisos.puede("tickets", 'C') && !Permisos.puede("tickets", 'G')) l.add("Consultar tickets");
+        if (Permisos.puede("inventario", 'E')) l.add("Administrar el inventario y autorizar solicitudes de repuestos");
+        else if (Permisos.puede("inventario", 'S')) l.add("Consultar existencias y solicitar repuestos");
+        else if (Permisos.puede("inventario")) l.add("Consultar el inventario");
+        if (Permisos.puede("facturacion")) l.add("Consultar el historial de facturas");
+        if (Permisos.puede("reportes")) l.add("Ver los reportes del taller");
+        if (Permisos.puede("usuarios", 'E')) l.add("Administrar usuarios y contraseñas");
+        else if (Permisos.puede("usuarios")) l.add("Consultar usuarios");
         return l;
     }
 
-    private JPanel avatar(String usuario) {
-        String inicial = usuario.isEmpty() ? "?" : usuario.substring(0, 1).toUpperCase();
-        JPanel c = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(AZUL_ELECTRICO);
-                g2.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
-                g2.setColor(Color.WHITE);
-                g2.setFont(new Font("SansSerif", Font.BOLD, 34));
-                java.awt.FontMetrics fm = g2.getFontMetrics();
-                g2.drawString(inicial, (getWidth() - fm.stringWidth(inicial)) / 2,
-                        (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
-                g2.dispose();
-            }
-        };
+    private void agregar(List<String> l, String modulo, String nombre) {
+        if (Permisos.puede(modulo, 'C')) {
+            l.add("Registrar y editar " + nombre);
+        } else if (Permisos.puede(modulo)) {
+            l.add("Consultar " + nombre);
+        }
+    }
+
+    private JPanel cambioClave() {
+        JPasswordField actual = clave(), nueva = clave(), repetir = clave();
+        UI.Formulario f = new UI.Formulario(3);
+        f.agregar("Contraseña actual", actual).agregar("Nueva contraseña", nueva).agregar("Repetir la nueva", repetir);
+        JPanel c = new JPanel(new BorderLayout(0, 12));
         c.setOpaque(false);
-        c.setPreferredSize(new Dimension(84, 84));
-        c.setMaximumSize(new Dimension(84, 84));
-        c.setAlignmentX(LEFT_ALIGNMENT);
-        return c;
+        c.add(UI.ayuda("La nueva contraseña debe tener al menos 8 caracteres, con letras y números."), BorderLayout.NORTH);
+        c.add(f, BorderLayout.CENTER);
+        c.add(UI.fila(UI.boton("Cambiar contraseña", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            String n = new String(nueva.getPassword());
+            if (!n.equals(new String(repetir.getPassword()))) {
+                UI.aviso(this, "La nueva contraseña y su repetición no coinciden.");
+                return;
+            }
+            try {
+                new UsuarioDAO().cambiarMiClave(Sesion.getId(), new String(actual.getPassword()), n);
+                UI.info(this, "Contraseña cambiada correctamente.");
+                actual.setText("");
+                nueva.setText("");
+                repetir.setText("");
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
+        })), BorderLayout.SOUTH);
+        return UI.seccion("Cambiar mi contraseña", c);
+    }
+
+    private static JPasswordField clave() {
+        JPasswordField p = new JPasswordField();
+        javax.swing.JTextField ref = UI.campo();
+        p.setFont(ref.getFont());
+        p.setPreferredSize(ref.getPreferredSize());
+        p.setBorder(ref.getBorder());
+        return p;
     }
 }

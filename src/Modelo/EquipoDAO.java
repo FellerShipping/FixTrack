@@ -12,8 +12,8 @@ import java.util.List;
 public class EquipoDAO {
 
     private static final String SELECT_BASE =
-            "SELECT e.id_equipo, e.id_cliente, c.nombre_completo AS cliente, e.tipo, e.marca, "
-            + "e.modelo, e.numero_serie, e.activo "
+            "SELECT e.id_equipo, e.id_cliente, c.nombre AS cliente, e.tipo, e.marca, "
+            + "e.modelo, e.numero_serie, e.estado "
             + "FROM equipos e JOIN clientes c ON c.id_cliente = e.id_cliente ";
 
     private Equipo mapear(ResultSet rs) throws Exception {
@@ -25,12 +25,12 @@ public class EquipoDAO {
         e.marca = rs.getString("marca");
         e.modelo = rs.getString("modelo");
         e.serie = rs.getString("numero_serie");
-        e.activo = rs.getBoolean("activo");
+        e.activo = "ACTIVO".equals(rs.getString("estado"));
         return e;
     }
 
     public List<Equipo> listar() throws Exception {
-        String sql = SELECT_BASE + "ORDER BY e.id_equipo";
+        String sql = SELECT_BASE + "ORDER BY c.nombre, e.marca";
         List<Equipo> lista = new ArrayList<>();
         try (Connection cn = BD.abrir();
              PreparedStatement ps = cn.prepareStatement(sql);
@@ -53,45 +53,54 @@ public class EquipoDAO {
         }
     }
 
-    public void insertar(Equipo e) throws Exception {
-        String sql = "INSERT INTO equipos (id_cliente, tipo, marca, modelo, numero_serie, activo) "
-                + "VALUES (?,?,?,?,?,?)";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setInt(1, e.idCliente);
-            ps.setString(2, e.tipo);
-            ps.setString(3, e.marca);
-            ps.setString(4, e.modelo);
-            ps.setString(5, e.serie);
-            ps.setBoolean(6, e.activo);
-            ps.executeUpdate();
+    private void validar(Equipo e, boolean crear) throws Exception {
+        StringBuilder err = new StringBuilder();
+        if (crear && e.idCliente <= 0) err.append("• Debe seleccionar el cliente dueño del equipo.\n");
+        if (!Catalogos.TIPOS_EQUIPO.containsKey(e.tipo)) err.append("• Seleccione un tipo de equipo válido.\n");
+        if (e.marca == null || e.marca.isEmpty() || e.marca.length() > 60) err.append("• La marca es obligatoria (máximo 60 caracteres).\n");
+        if (e.modelo == null || e.modelo.isEmpty() || e.modelo.length() > 80) err.append("• El modelo es obligatorio (máximo 80 caracteres).\n");
+        if (e.serie != null && e.serie.length() > 80) err.append("• El número de serie no puede pasar de 80 caracteres.\n");
+        if (err.length() > 0) {
+            throw new ReglaNegocio(err.toString().trim());
+        }
+        if (crear && BD.escalar("SELECT COUNT(*) FROM clientes WHERE id_cliente = ? AND estado = 'ACTIVO'", e.idCliente) == 0) {
+            throw new ReglaNegocio("El cliente seleccionado no existe o está inactivo.");
+        }
+        if (e.serie != null && BD.escalar("SELECT COUNT(*) FROM equipos WHERE numero_serie = ? AND id_equipo <> ?",
+                e.serie, e.id) > 0) {
+            throw new ReglaNegocio("Ya existe un equipo con ese número de serie.");
         }
     }
 
+    public void insertar(Equipo e) throws Exception {
+        validar(e, true);
+        BD.ejecutar("INSERT INTO equipos (id_cliente, tipo, marca, modelo, numero_serie, estado) VALUES (?,?,?,?,?,?)",
+                e.idCliente, e.tipo, e.marca, e.modelo, e.serie, e.activo ? "ACTIVO" : "INACTIVO");
+    }
+
+    /** Al editar NO se cambia el dueño: solo los datos del equipo (igual que en la web). */
     public void actualizar(Equipo e) throws Exception {
-        String sql = "UPDATE equipos SET id_cliente=?, tipo=?, marca=?, modelo=?, numero_serie=?, activo=? "
-                + "WHERE id_equipo=?";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setInt(1, e.idCliente);
-            ps.setString(2, e.tipo);
-            ps.setString(3, e.marca);
-            ps.setString(4, e.modelo);
-            ps.setString(5, e.serie);
-            ps.setBoolean(6, e.activo);
-            ps.setInt(7, e.id);
-            ps.executeUpdate();
+        validar(e, false);
+        if (!e.activo) {
+            reglaDesactivar(e.id);
+        }
+        BD.ejecutar("UPDATE equipos SET tipo=?, marca=?, modelo=?, numero_serie=?, estado=? WHERE id_equipo=?",
+                e.tipo, e.marca, e.modelo, e.serie, e.activo ? "ACTIVO" : "INACTIVO", e.id);
+    }
+
+    private void reglaDesactivar(int id) throws Exception {
+        long abiertos = BD.escalar("SELECT COUNT(*) FROM tickets WHERE id_equipo = ? AND estado IN ("
+                + Catalogos.ABIERTOS + ")", id);
+        if (abiertos > 0) {
+            throw new ReglaNegocio("No se puede desactivar: el equipo tiene " + abiertos + " ticket(s) abierto(s).");
         }
     }
 
     /** "Dar de baja" = marcar inactivo. No se borra, porque puede tener tickets asociados. */
     public void cambiarEstado(int id, boolean activo) throws Exception {
-        String sql = "UPDATE equipos SET activo = ? WHERE id_equipo = ?";
-        try (Connection cn = BD.abrir();
-             PreparedStatement ps = cn.prepareStatement(sql)) {
-            ps.setBoolean(1, activo);
-            ps.setInt(2, id);
-            ps.executeUpdate();
+        if (!activo) {
+            reglaDesactivar(id);
         }
+        BD.ejecutar("UPDATE equipos SET estado = ? WHERE id_equipo = ?", activo ? "ACTIVO" : "INACTIVO", id);
     }
 }

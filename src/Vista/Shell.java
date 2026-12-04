@@ -17,6 +17,7 @@ import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 
@@ -32,13 +33,19 @@ public class Shell extends JPanel {
     private static final Color SIDEBAR_ACTIVO = new Color(30, 75, 140);
     private static final Color TEXTO_SIDEBAR = new Color(214, 222, 236);
     private static final Color ROJO_SUAVE = new Color(255, 138, 138);
-    private static final int ANCHO_SIDEBAR = 220;
+    private static final int ANCHO_SIDEBAR = 250 + 8 * Util.Letra.EXTRA;
     private final CambiarEscena cambiarEscena;
     private final JPanel areaContenido = new JPanel(new BorderLayout());
     private BotonNav botonActivo;
 
+    /** Pantalla principal abierta (para navegar desde otras pantallas). */
+    private static Shell actual;
+    private final java.util.Map<String, BotonNav> modulos = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, Supplier<JPanel>> fabricas = new java.util.HashMap<>();
+
     public Shell(CambiarEscena cambiarEscena) {
         this.cambiarEscena = cambiarEscena;
+        actual = this;
         setLayout(new BorderLayout());
         areaContenido.setBackground(GRIS_CLARO);
         add(construirSidebar(), BorderLayout.WEST);
@@ -46,56 +53,104 @@ public class Shell extends JPanel {
     }
 
     private JPanel construirSidebar() {
-        JPanel sidebar = new JPanel();
-        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+        JPanel sidebar = new JPanel(new BorderLayout());
         sidebar.setBackground(AZUL_MARINO);
         sidebar.setPreferredSize(new Dimension(ANCHO_SIDEBAR, 0));
-        sidebar.setBorder(new EmptyBorder(15, 0, 15, 0));
+        sidebar.setBorder(new EmptyBorder(12, 0, 12, 0));
 
         PanelLogo logo = new PanelLogo("/imagenes/logoClaro.png");
-        logo.setAlignmentX(CENTER_ALIGNMENT);
-        sidebar.add(logo);
+        sidebar.add(logo, BorderLayout.NORTH);
 
-        BotonNav inicio = agregar(sidebar, "Inicio", Icono.Tipo.INICIO,
-                () -> new MenuPrincipal(cambiarEscena));
+        // Menú: solo aparecen los módulos que el rol puede ver (matriz de permisos)
+        JPanel menu = new JPanel();
+        menu.setLayout(new BoxLayout(menu, BoxLayout.Y_AXIS));
+        menu.setBackground(AZUL_MARINO);
+        menu.setBorder(new EmptyBorder(8, 0, 8, 0));
 
-        if (Sesion.esRecepcionista() || Sesion.esAdministrador()) {
-            agregar(sidebar, "Clientes", Icono.Tipo.CLIENTES, () -> new Clientes_CRUD(cambiarEscena));
-            agregar(sidebar, "Equipos", Icono.Tipo.EQUIPOS, () -> new Equipos_CRUD(cambiarEscena));
-        }
+        agregar(menu, "dashboard", "Inicio", Icono.Tipo.INICIO, () -> new MenuPrincipal(cambiarEscena));
+        agregar(menu, "clientes", "Clientes", Icono.Tipo.CLIENTES, () -> new Clientes_CRUD(cambiarEscena));
+        agregar(menu, "equipos", "Equipos", Icono.Tipo.EQUIPOS, () -> new Equipos_CRUD(cambiarEscena));
+        agregar(menu, "tickets", "Tickets de soporte", Icono.Tipo.TICKETS, () -> new Tickets_CRUD(cambiarEscena));
+        agregar(menu, "inventario", "Inventario", Icono.Tipo.INVENTARIO, () -> new Inventario());
+        agregar(menu, "facturacion", "Facturación", Icono.Tipo.FACTURA, () -> new Facturacion());
+        agregar(menu, "reportes", "Reportes", Icono.Tipo.REPORTES, () -> new Reportes_MIS(cambiarEscena));
+        agregar(menu, "usuarios", "Usuarios", Icono.Tipo.USUARIOS, () -> new Usuarios());
 
-        agregar(sidebar, "Tickets de Soporte", Icono.Tipo.TICKETS, () -> new Tickets_CRUD(cambiarEscena));
+        JScrollPane scrollMenu = new JScrollPane(menu);
+        scrollMenu.setBorder(null);
+        scrollMenu.getViewport().setBackground(AZUL_MARINO);
+        scrollMenu.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollMenu.getVerticalScrollBar().setUnitIncrement(16);
+        scrollMenu.getVerticalScrollBar().setPreferredSize(new Dimension(8, 0));
+        sidebar.add(scrollMenu, BorderLayout.CENTER);
 
-        if (Sesion.esAdministrador() || Sesion.esGerente()) {
-            agregar(sidebar, "Reportes (MIS)", Icono.Tipo.REPORTES, () -> new Reportes_MIS(cambiarEscena));
-        }
-
-        sidebar.add(Box.createVerticalGlue());
-
+        JPanel pie = new JPanel();
+        pie.setLayout(new BoxLayout(pie, BoxLayout.Y_AXIS));
+        pie.setBackground(AZUL_MARINO);
         TarjetaPerfil perfil = new TarjetaPerfil(Sesion.getUsuario(), Sesion.getRol());
         perfil.addActionListener(e -> navegar(null, () -> new Perfil()));
-        sidebar.add(perfil);
-        sidebar.add(Box.createVerticalStrut(6));
+        pie.add(perfil);
+        pie.add(Box.createVerticalStrut(4));
 
-        BotonNav salir = new BotonNav("Cerrar Sesión", Icono.Tipo.SALIR);
+        BotonNav salir = new BotonNav("Cerrar sesión", Icono.Tipo.SALIR);
         salir.setColorTexto(ROJO_SUAVE);
         salir.addActionListener(e -> {
-            Sesion.cerrar();
-            cambiarEscena.cambiarEscena(new Login(cambiarEscena));
+            if (UI.confirmar(this, "¿Desea cerrar la sesión?")) {
+                Sesion.cerrar();
+                actual = null;
+                cambiarEscena.cambiarEscena(new Login(cambiarEscena));
+            }
         });
-        sidebar.add(salir);
+        pie.add(salir);
+        sidebar.add(pie, BorderLayout.SOUTH);
 
         // Pantalla inicial
-        navegar(inicio, () -> new MenuPrincipal(cambiarEscena));
+        navegar(modulos.get("dashboard"), fabricas.get("dashboard"));
         return sidebar;
     }
 
-    private BotonNav agregar(JPanel sidebar, String texto, Icono.Tipo tipo, Supplier<JPanel> fabrica) {
+    private void agregar(JPanel menu, String modulo, String texto, Icono.Tipo tipo, Supplier<JPanel> fabrica) {
+        if (!Util.Permisos.puede(modulo)) {
+            return;
+        }
         BotonNav b = new BotonNav(texto, tipo);
         b.addActionListener(e -> navegar(b, fabrica));
-        sidebar.add(b);
-        sidebar.add(Box.createVerticalStrut(6));
-        return b;
+        menu.add(b);
+        menu.add(Box.createVerticalStrut(4));
+        modulos.put(modulo, b);
+        fabricas.put(modulo, fabrica);
+    }
+
+    // ---------- Navegación desde otras pantallas ----------
+
+    /** Muestra una pantalla en el área de contenido (sin cambiar el botón activo del menú). */
+    public static void abrir(JPanel pantalla) {
+        if (actual != null) {
+            actual.mostrarEnContenido(pantalla);
+        }
+    }
+
+    /** Va a un módulo del menú, como si se hiciera clic en su botón. */
+    public static void irA(String modulo) {
+        if (actual != null && actual.modulos.containsKey(modulo)) {
+            actual.navegar(actual.modulos.get(modulo), actual.fabricas.get(modulo));
+        }
+    }
+
+    /** Abre la gestión de un ticket (y marca "Tickets" en el menú). */
+    public static void abrirTicket(int idTicket, String pestana) {
+        if (actual == null) {
+            return;
+        }
+        BotonNav b = actual.modulos.get("tickets");
+        actual.navegar(b, () -> new TicketDetalle(idTicket, pestana));
+    }
+
+    private void mostrarEnContenido(JPanel p) {
+        areaContenido.removeAll();
+        areaContenido.add(p, BorderLayout.CENTER);
+        areaContenido.revalidate();
+        areaContenido.repaint();
     }
 
     /** Tarjeta con avatar, usuario y rol. Al hacer clic abre el perfil. */
@@ -111,8 +166,8 @@ public class Shell extends JPanel {
             setBorderPainted(false);
             setFocusPainted(false);
             setAlignmentX(CENTER_ALIGNMENT);
-            setPreferredSize(new Dimension(ANCHO_SIDEBAR - 24, 64));
-            setMaximumSize(new Dimension(ANCHO_SIDEBAR - 24, 64));
+            setPreferredSize(new Dimension(ANCHO_SIDEBAR - 24, 64 + Util.Letra.EXTRA));
+            setMaximumSize(new Dimension(ANCHO_SIDEBAR - 24, 64 + Util.Letra.EXTRA));
             setCursor(new Cursor(Cursor.HAND_CURSOR));
             addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
@@ -139,17 +194,17 @@ public class Shell extends JPanel {
             g2.fillOval(x, y, d, d);
             String inicial = usuario.isEmpty() ? "?" : usuario.substring(0, 1).toUpperCase();
             g2.setColor(Color.WHITE);
-            g2.setFont(new Font("SansSerif", Font.BOLD, 17));
+            g2.setFont(new Font("SansSerif", Font.BOLD, 20 + Util.Letra.EXTRA));
             java.awt.FontMetrics fm = g2.getFontMetrics();
             g2.drawString(inicial, x + (d - fm.stringWidth(inicial)) / 2, y + (d - fm.getHeight()) / 2 + fm.getAscent());
 
             // Usuario y rol
-            g2.setFont(new Font("SansSerif", Font.BOLD, 13));
+            g2.setFont(new Font("SansSerif", Font.BOLD, 16 + Util.Letra.EXTRA));
             g2.setColor(Color.WHITE);
-            g2.drawString(usuario, x + d + 12, getHeight() / 2 - 2);
-            g2.setFont(new Font("SansSerif", Font.PLAIN, 11));
+            g2.drawString(usuario, x + d + 12, getHeight() / 2 - 4);
+            g2.setFont(new Font("SansSerif", Font.PLAIN, 14 + Util.Letra.EXTRA));
             g2.setColor(new Color(150, 170, 200));
-            g2.drawString(rol, x + d + 12, getHeight() / 2 + 14);
+            g2.drawString(rol, x + d + 12, getHeight() / 2 + 17 + Util.Letra.EXTRA);
             g2.dispose();
         }
     }
@@ -162,11 +217,13 @@ public class Shell extends JPanel {
         if (boton != null) {
             boton.setActivo(true);
         }
-        areaContenido.removeAll();
-        areaContenido.add(fabrica.get(), BorderLayout.CENTER);
-        areaContenido.revalidate();
-        areaContenido.repaint();
-}
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        try {
+            mostrarEnContenido(fabrica.get());
+        } finally {
+            setCursor(Cursor.getDefaultCursor());
+        }
+    }
 
     /** Botón de navegación con estado activo/hover. */
     private static class BotonNav extends JButton {
@@ -184,7 +241,7 @@ public class Shell extends JPanel {
             setHorizontalAlignment(SwingConstants.LEFT);
             setIconTextGap(14);
             setAlignmentX(CENTER_ALIGNMENT);
-            setMaximumSize(new Dimension(ANCHO_SIDEBAR, 48));
+            setMaximumSize(new Dimension(ANCHO_SIDEBAR, 46 + Util.Letra.EXTRA));
             setCursor(new Cursor(Cursor.HAND_CURSOR));
             addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
@@ -209,11 +266,11 @@ public class Shell extends JPanel {
             Color fg = a ? Color.WHITE : colorTexto;
             setBackground(a ? SIDEBAR_ACTIVO : AZUL_MARINO);
             setForeground(fg);
-            setFont(new Font("SansSerif", a ? Font.BOLD : Font.PLAIN, 14));
+            setFont(new Font("SansSerif", a ? Font.BOLD : Font.PLAIN, 16 + Util.Letra.EXTRA));
             setIcon(new Icono(tipo, 20, fg));
             setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(0, 4, 0, 0, a ? AZUL_ELECTRICO : AZUL_MARINO),
-                    new EmptyBorder(13, 20, 13, 15)));
+                    new EmptyBorder(10, 20, 10, 15)));
         }
     }
     /** Dibuja el logo escalado y centrado, manteniendo proporción (responsive). */
@@ -224,7 +281,7 @@ public class Shell extends JPanel {
             setOpaque(false);
             java.net.URL url = getClass().getResource(ruta);
             imagen = (url != null) ? new ImageIcon(url).getImage() : null;
-            setPreferredSize(new Dimension(120, 70));
+            setPreferredSize(new Dimension(120, 64));
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 260));
         }
 

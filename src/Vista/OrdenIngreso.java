@@ -54,7 +54,7 @@ public class OrdenIngreso extends JDialog {
     private static final Color GRIS_OSCURO = Color.decode("#1F2937");
     private static final Color BORDE = new Color(209, 213, 219);
 
-    private static final int ANCHO_HOJA = 680;
+    private static final int ANCHO_HOJA = 680 + 20 * Util.Letra.EXTRA;   // más ancha si la letra es más grande
     private static final int ANCHO_UTIL = ANCHO_HOJA - 88;   // ancho menos los márgenes laterales
 
     private final JPanel hoja;
@@ -163,10 +163,8 @@ public class OrdenIngreso extends JDialog {
         h.add(Box.createVerticalStrut(26));
         h.add(firmas(t));
         h.add(Box.createVerticalStrut(10));
-        JLabel pie = texto("Conserve este comprobante. Para consultar el estado de su equipo, indique el N.º de orden "
-                + numero(t) + ".", 10, false, GRIS_MEDIO);
-        pie.setAlignmentX(Box.LEFT_ALIGNMENT);
-        h.add(pie);
+        h.add(parrafo("Conserve este comprobante. Para consultar el estado de su equipo, indique el N.º de orden "
+                + numero(t) + ".", 10, GRIS_MEDIO, false));
 
         Dimension pref = h.getPreferredSize();
         h.setPreferredSize(new Dimension(ANCHO_HOJA, Math.max(pref.height, 900)));
@@ -177,7 +175,7 @@ public class OrdenIngreso extends JDialog {
         JPanel p = new JPanel(new BorderLayout(16, 0));
         p.setOpaque(false);
         p.setAlignmentX(Box.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90 + Util.Letra.EXTRA));
 
         // Logo (si no se encuentra, simplemente no se muestra)
         java.net.URL url = OrdenIngreso.class.getResource("/imagenes/logo.png");
@@ -213,9 +211,9 @@ public class OrdenIngreso extends JDialog {
         p.setBackground(AZUL_MARINO);
         p.setBorder(new EmptyBorder(5, 10, 5, 10));
         p.setAlignmentX(Box.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28 + Util.Letra.EXTRA));
         JLabel l = new JLabel(titulo);
-        l.setFont(new Font("SansSerif", Font.BOLD, 11));
+        l.setFont(new Font("SansSerif", Font.BOLD, 12 + Util.Letra.EXTRA));
         l.setForeground(Color.WHITE);
         p.add(l, BorderLayout.WEST);
         return p;
@@ -225,10 +223,10 @@ public class OrdenIngreso extends JDialog {
         JPanel p = new JPanel(new BorderLayout(0, 1));
         p.setOpaque(false);
         JLabel e = new JLabel(etiqueta);
-        e.setFont(new Font("SansSerif", Font.BOLD, 10));
+        e.setFont(new Font("SansSerif", Font.BOLD, 11 + Util.Letra.EXTRA));
         e.setForeground(GRIS_MEDIO);
         JLabel v = new JLabel(dato(valor));
-        v.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        v.setFont(new Font("SansSerif", Font.PLAIN, 14 + Util.Letra.EXTRA));
         v.setForeground(GRIS_OSCURO);
         p.add(e, BorderLayout.NORTH);
         p.add(v, BorderLayout.CENTER);
@@ -239,7 +237,7 @@ public class OrdenIngreso extends JDialog {
         JPanel p = new JPanel(new GridLayout(1, 2, 16, 0));
         p.setOpaque(false);
         p.setAlignmentX(Box.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44 + 2 * Util.Letra.EXTRA));
         p.add(a);
         p.add(b);
         return p;
@@ -278,7 +276,7 @@ public class OrdenIngreso extends JDialog {
 
     private static JTextArea areaPlana(String contenido, int tamano, Color color) {
         JTextArea a = new JTextArea(contenido);
-        a.setFont(new Font("SansSerif", Font.PLAIN, tamano));
+        a.setFont(new Font("SansSerif", Font.PLAIN, tamano + 1 + Util.Letra.EXTRA));
         a.setForeground(color);
         a.setLineWrap(true);
         a.setWrapStyleWord(true);
@@ -312,7 +310,7 @@ public class OrdenIngreso extends JDialog {
         p.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, BORDE), new EmptyBorder(6, 10, 6, 10)));
         p.setAlignmentX(Box.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32 + Util.Letra.EXTRA));
         JLabel a = texto(concepto, 13, true, GRIS_OSCURO);
         JLabel b = texto(monto, 13, true, AZUL_MARINO);
         b.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -325,10 +323,11 @@ public class OrdenIngreso extends JDialog {
         JPanel p = new JPanel(new GridLayout(1, 2, 60, 0));
         p.setOpaque(false);
         p.setAlignmentX(Box.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 82 + 2 * Util.Letra.EXTRA));
         String id = vacio(t.identificacion) ? "" : "  ·  " + t.identificacion;
         p.add(bloqueFirma("Firma del cliente", t.cliente + id));
-        p.add(bloqueFirma("Recibido por · Firma y sello de " + EMPRESA, t.receptor));
+        p.add(bloqueFirma("<html><center>Recibido por · Firma y sello<br>de " + EMPRESA
+                + "</center></html>", t.receptor));
         return p;
     }
 
@@ -349,7 +348,7 @@ public class OrdenIngreso extends JDialog {
 
     private static JLabel texto(String t, int size, boolean negrita, Color color) {
         JLabel l = new JLabel(t);
-        l.setFont(new Font("SansSerif", negrita ? Font.BOLD : Font.PLAIN, size));
+        l.setFont(new Font("SansSerif", negrita ? Font.BOLD : Font.PLAIN, size + 1 + Util.Letra.EXTRA));
         l.setForeground(color);
         return l;
     }
@@ -380,7 +379,7 @@ public class OrdenIngreso extends JDialog {
 
     private JButton boton(String texto, boolean principal) {
         JButton b = new JButton(texto);
-        b.setFont(new Font("SansSerif", Font.BOLD, 13));
+        b.setFont(new Font("SansSerif", Font.BOLD, 14 + Util.Letra.EXTRA));
         b.setOpaque(true);
         b.setFocusPainted(false);
         b.setBorderPainted(false);
