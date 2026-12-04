@@ -199,6 +199,37 @@ public final class UI {
         }
     }
 
+    /** Pantalla que llena todo el espacio: encabezado arriba y el contenido (sin scroll) en el resto. */
+    public static JPanel pantalla(JComponent encabezado, JComponent contenido) {
+        JPanel p = new JPanel(new BorderLayout(0, 18));
+        p.setBackground(GRIS_CLARO);
+        p.setBorder(new EmptyBorder(24, 32, 22, 32));
+        if (encabezado != null) {
+            p.add(encabezado, BorderLayout.NORTH);
+        }
+        p.add(contenido, BorderLayout.CENTER);
+        return p;
+    }
+
+    /** Tarjeta que llena el espacio: arriba la cabecera (filtros, título), al centro la tabla y abajo un pie. */
+    public static Tarjeta listado(JComponent arriba, JComponent tabla, JComponent abajo) {
+        Tarjeta t = new Tarjeta() {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE);
+            }
+        };
+        t.setLayout(new BorderLayout(0, 12));
+        if (arriba != null) {
+            t.add(arriba, BorderLayout.NORTH);
+        }
+        t.add(tabla, BorderLayout.CENTER);
+        if (abajo != null) {
+            t.add(abajo, BorderLayout.SOUTH);
+        }
+        return t;
+    }
+
     /** Columna vertical: todo lo que se agrega queda alineado a la izquierda y sin estirarse de alto. */
     public static JPanel columna() {
         JPanel p = new JPanel() {
@@ -431,6 +462,20 @@ public final class UI {
                     c.setLocation(c.getX() - getHgap(), c.getY() - getVgap());
                 }
             }
+            // Si el alto se calculó con un ancho provisional (antes de mostrarse), se vuelve a medir una vez con el ancho real
+            if (destino instanceof javax.swing.JComponent && destino.getWidth() > 0) {
+                javax.swing.JComponent jc = (javax.swing.JComponent) destino;
+                Integer medido = (Integer) jc.getClientProperty("flujoAncho");
+                if ((medido == null || medido != destino.getWidth())
+                        && tamano(destino, true).height != destino.getHeight()) {
+                    jc.putClientProperty("flujoAncho", destino.getWidth());
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        jc.invalidate();
+                        jc.revalidate();
+                        jc.repaint();
+                    });
+                }
+            }
         }
 
         private Dimension tamano(java.awt.Container destino, boolean preferido) {
@@ -526,11 +571,17 @@ public final class UI {
         c.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
             public void focusGained(java.awt.event.FocusEvent e) {
+                if (c.getClientProperty("bordeOriginal") != null) {
+                    return;   // marcado en rojo por el validador
+                }
                 c.setBorder(BorderFactory.createCompoundBorder(new BordeRedondeado(AZUL_ELECTRICO), new EmptyBorder(6, 12, 6, 12)));
             }
 
             @Override
             public void focusLost(java.awt.event.FocusEvent e) {
+                if (c.getClientProperty("bordeOriginal") != null) {
+                    return;
+                }
                 c.setBorder(BorderFactory.createCompoundBorder(new BordeRedondeado(BORDE), new EmptyBorder(6, 12, 6, 12)));
             }
         });
@@ -955,16 +1006,15 @@ public final class UI {
     // ===================== Mensajes =====================
 
     public static void info(Component c, String msg) {
-        JOptionPane.showMessageDialog(c, msg, "Listo", JOptionPane.INFORMATION_MESSAGE);
+        Dialogo.exito(c, msg);
     }
 
     public static void aviso(Component c, String msg) {
-        JOptionPane.showMessageDialog(c, msg, "Aviso", JOptionPane.WARNING_MESSAGE);
+        Dialogo.aviso(c, msg);
     }
 
     public static boolean confirmar(Component c, String msg) {
-        return JOptionPane.showConfirmDialog(c, msg, "Confirmar", JOptionPane.YES_NO_OPTION,
-                JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
+        return Dialogo.confirmar(c, msg);
     }
 
     /** Las reglas del negocio se muestran como aviso; los errores técnicos, como error. */
@@ -976,14 +1026,19 @@ public final class UI {
         ex.printStackTrace();
         String msg = ex.getMessage();
         if (ex instanceof SQLException) {
-            int codigo = ((SQLException) ex).getErrorCode();
-            if (codigo == 1062) {
-                msg = "Ya existe un registro con ese dato (valor duplicado).";
-            } else if (codigo == 0 || ((SQLException) ex).getSQLState() != null && ((SQLException) ex).getSQLState().startsWith("08")) {
-                msg = "No se pudo conectar con la base de datos.\n" + msg;
+            SQLException q = (SQLException) ex;
+            if (q.getErrorCode() == 1062) {
+                Dialogo.aviso(c, "Dato repetido", "Ya existe un registro con ese dato (por ejemplo, la misma identificación, "
+                        + "el mismo correo o el mismo número de serie). Verifique y vuelva a intentarlo.");
+                return;
+            }
+            if (q.getSQLState() != null && q.getSQLState().startsWith("08")) {
+                Dialogo.error(c, "No se pudo conectar con la base de datos. Verifique que Docker esté encendido "
+                        + "y que el contenedor servipc_db esté corriendo.");
+                return;
             }
         }
-        JOptionPane.showMessageDialog(c, "No se pudo completar la operación.\n\n" + msg, "Error", JOptionPane.ERROR_MESSAGE);
+        Dialogo.error(c, "Ocurrió un error inesperado. Si se repite, avise al administrador.\n\nDetalle técnico: " + msg);
     }
 
     // ===================== Formatos =====================

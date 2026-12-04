@@ -330,7 +330,7 @@ public final class Hoja {
             try {
                 job.print();
             } catch (PrinterException ex) {
-                JOptionPane.showMessageDialog(padre, "No se pudo imprimir.");
+                Dialogo.error(padre, "No se pudo imprimir. Revise que haya una impresora disponible.");
             }
         }
     }

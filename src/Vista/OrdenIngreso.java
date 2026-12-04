@@ -412,7 +412,7 @@ public class OrdenIngreso extends JDialog {
             try {
                 job.print();
             } catch (PrinterException ex) {
-                JOptionPane.showMessageDialog(this, "No se pudo imprimir.");
+                Dialogo.error(this, "No se pudo imprimir. Revise que haya una impresora disponible.");
             }
         }
     }

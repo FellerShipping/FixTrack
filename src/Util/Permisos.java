@@ -16,8 +16,8 @@ public final class Permisos {
 
     static {
         regla("dashboard",   "V",      "V",    "V",  "V");
-        regla("clientes",    "VCED",   "V",    "V",  "VCED");
-        regla("equipos",     "VCED",   "V",    "V",  "VCED");
+        regla("clientes",    "VCED",   "V",    "V",  "VCE");    // recepción no desactiva clientes
+        regla("equipos",     "VCED",   "V",    "V",  "VCE");    // ni equipos
         regla("tickets",     "VCEDPX", "V",    "VG", "VCPX");
         regla("facturacion", "V",      "V",    "",   "V");
         regla("inventario",  "VCED",   "V",    "VS", "");

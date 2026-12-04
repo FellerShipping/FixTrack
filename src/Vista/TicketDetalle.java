@@ -38,7 +38,7 @@ import javax.swing.table.DefaultTableModel;
 public class TicketDetalle extends JPanel {
 
     private static final String P_RESUMEN = "Resumen y estado", P_DIAG = "Diagnóstico y presupuesto",
-            P_SOL = "Solicitudes de repuestos", P_REP = "Reparación", P_COSTOS = "Repuestos y costos",
+            P_SOL = "Solicitudes de repuestos", P_NUEVA_SOL = "Solicitar repuesto", P_REP = "Reparación", P_COSTOS = "Repuestos y costos",
             P_ENTREGA = "Entrega y factura", P_HIST = "Historial";
 
     private final TicketDAO dao = new TicketDAO();
@@ -46,7 +46,7 @@ public class TicketDetalle extends JPanel {
     private final String rol = Sesion.getRol();
     private final int uid = Sesion.getId();
     private DetalleTicket d;
-    private UI.Pestanas pestanas;
+    private Secciones pestanas;
 
     // Qué se puede hacer ahora (se calcula al cargar)
     private boolean puedeGest, puedeDiag, puedePresu, puedeResp, puedeRep, puedeEntrega, puedeSolicitar,
@@ -82,33 +82,39 @@ public class TicketDetalle extends JPanel {
         }
         calcularPermisos();
 
-        UI.apilar(pagina, encabezado(), 12);
+        JPanel arriba = new JPanel(new BorderLayout(0, 10));
+        arriba.setOpaque(false);
+        arriba.add(encabezado(), BorderLayout.NORTH);
         if (!puedeGest && !Permisos.puede("tickets", 'P') && !Permisos.puede("tickets", 'X')) {
-            UI.apilar(pagina, UI.nota("Modo consulta: su rol puede ver este ticket, no modificarlo.", UI.AZUL_ELECTRICO), 12);
+            arriba.add(UI.nota("Modo consulta: su rol puede ver este ticket, no modificarlo.", UI.AZUL_ELECTRICO), BorderLayout.CENTER);
         }
-        pestanas = new UI.Pestanas();
-        pestanas.agregar(P_RESUMEN, Icono.Tipo.TICKETS, tabResumen());
-        pestanas.agregar(P_DIAG, Icono.Tipo.EDITAR, tabDiagnostico());
-        pestanas.agregar(P_SOL, Icono.Tipo.INVENTARIO, tabSolicitudes());
+        pestanas = new Secciones();
+        pestanas.agregarDesplazable(P_RESUMEN, Icono.Tipo.TICKETS, tabResumen());
+        pestanas.agregarDesplazable(P_DIAG, Icono.Tipo.EDITAR, tabDiagnostico());
+        pestanas.agregarDesplazable(P_SOL, Icono.Tipo.INVENTARIO, tabSolicitudes());
         if (d.pendSol > 0) {
-            pestanas.rotular(P_SOL, P_SOL + " (" + d.pendSol + ")");
+            pestanas.rotular(P_SOL, P_SOL + " (" + d.pendSol + " pendiente" + (d.pendSol > 1 ? "s" : "") + ")");
         }
-        pestanas.agregar(P_REP, Icono.Tipo.EQUIPOS, tabReparacion());
-        pestanas.agregar(P_COSTOS, Icono.Tipo.REPORTES, tabCostos());
+        if (puedeSolicitar) {
+            pestanas.agregarDesplazable(P_NUEVA_SOL, Icono.Tipo.NUEVO, formSolicitud());
+        }
+        pestanas.agregarDesplazable(P_REP, Icono.Tipo.EQUIPOS, tabReparacion());
+        pestanas.agregarDesplazable(P_COSTOS, Icono.Tipo.REPORTES, tabCostos());
         if (verEntrega) {
-            pestanas.agregar(P_ENTREGA, Icono.Tipo.FACTURA, tabEntrega());
+            pestanas.agregarDesplazable(P_ENTREGA, Icono.Tipo.FACTURA, tabEntrega());
         }
-        pestanas.agregar(P_HIST, Icono.Tipo.BUSCAR, tabHistorial());
+        pestanas.agregarDesplazable(P_HIST, Icono.Tipo.BUSCAR, tabHistorial());
         if (pestana != null) {
-            for (String p : new String[]{P_RESUMEN, P_DIAG, P_SOL, P_REP, P_COSTOS, P_ENTREGA, P_HIST}) {
-                if (p.startsWith(pestana)) {
-                    pestanas.mostrar(p);
+            for (String p : new String[]{P_RESUMEN, P_DIAG, P_SOL, P_NUEVA_SOL, P_REP, P_COSTOS, P_ENTREGA, P_HIST}) {
+                if (p.startsWith(pestana) && pestanas.tiene(p)) {
+                    pestanas.mostrarSinPreguntar(p);
+                    break;
                 }
             }
         }
-        UI.apilar(pagina, pestanas, 0);
-        add(UI.conScroll(pagina), BorderLayout.CENTER);
+        add(UI.pantalla(arriba, pestanas), BorderLayout.CENTER);
     }
+
 
     private void calcularPermisos() {
         boolean esAdmin = Sesion.esAdministrador(), esTecnico = Sesion.esTecnico();
@@ -213,14 +219,14 @@ public class TicketDetalle extends JPanel {
             for (String o : opciones) {
                 cmb.addItem(new ItemCombo(o, Catalogos.texto(Catalogos.ESTADOS, o)));
             }
-            JTextField obs = UI.campo();
+            JTextField obs = Entrada.largo(UI.campo(), 250);
             UI.Formulario f = new UI.Formulario(2);
             f.agregar("Nuevo estado", cmb).agregar("Observación (opcional)", obs);
             JPanel c = new JPanel(new BorderLayout(0, 10));
             c.setOpaque(false);
             c.add(UI.ayuda(d.enDiagnostico()
                     ? "La reparación inicia sola cuando el cliente aprueba el presupuesto. Si el equipo no se puede reparar, márquelo como No reparado (los repuestos vuelven al inventario)."
-                    : "Para cerrar la reparación, primero registre el trabajo realizado en la pestaña Reparación."), BorderLayout.NORTH);
+                    : "Para cerrar la reparación, primero registre el trabajo realizado en la sección Reparación (menú ☰)."), BorderLayout.NORTH);
             c.add(f, BorderLayout.CENTER);
             c.add(UI.fila(UI.boton("Actualizar estado", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
                 String nuevo = UI.valor(cmb);
@@ -250,10 +256,10 @@ public class TicketDetalle extends JPanel {
         JPanel col = columna();
         // ---- Diagnóstico ----
         if (puedeDiag) {
-            JTextArea desc = UI.area();
-            JTextArea req = UI.area();
-            JTextField rev = UI.campo();
-            JTextField mano = UI.campo();
+            JTextArea desc = Entrada.largo(UI.area(), 2000);
+            JTextArea req = Entrada.largo(UI.area(), 1000);
+            JTextField rev = Entrada.monto(UI.campo());
+            JTextField mano = Entrada.monto(UI.campo());
             desc.setText(d.diag == null ? "" : d.diag.texto("descripcion", ""));
             req.setText(d.diag == null ? "" : d.diag.texto("repuestos_requeridos", ""));
             rev.setText(d.diag == null ? "150.00" : UI.monto(d.diag.decimal("costo_revision")));
@@ -264,11 +270,17 @@ public class TicketDetalle extends JPanel {
                     .agregar("Costo de revisión (L.) *", rev).agregar("Mano de obra estimada (L.) *", mano);
             JPanel c = new JPanel(new BorderLayout(0, 10));
             c.setOpaque(false);
-            c.add(UI.ayuda("Los repuestos se piden en la pestaña Solicitudes de repuestos; su costo se suma al presupuesto cuando el administrador los autoriza."),
+            c.add(UI.ayuda("Los repuestos se piden en la sección \"Solicitar repuesto\" (menú ☰); su costo se suma al presupuesto cuando el administrador los autoriza."),
                     BorderLayout.NORTH);
             c.add(f, BorderLayout.CENTER);
+            Cambios cambiosDiag = Cambios.vigilar(desc, req, rev, mano);
             c.add(UI.fila(UI.boton("Guardar diagnóstico", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+                if (!new Validador().texto(desc, "La descripción del diagnóstico", 10, true)
+                        .monto(rev, "El costo de revisión", false).monto(mano, "La mano de obra", false).ok(this)) {
+                    return;
+                }
                 try {
+                    cambiosDiag.marcarGuardado();
                     dao.guardarDiagnostico(id, desc.getText(), req.getText(), rev.getText(), mano.getText(), rol, uid);
                     UI.info(this, "Diagnóstico guardado. Si ya se había generado la hoja de presupuesto, debe generarse de nuevo.");
                     recargar(P_DIAG);
@@ -309,13 +321,21 @@ public class TicketDetalle extends JPanel {
             if (d.presupuestoCambio() && d.pendienteRespuesta()) {
                 avisos.add(UI.nota("El total cambió después de generar la hoja (se autorizaron repuestos o se editó el diagnóstico). Genere la hoja de nuevo antes de registrar la respuesta.", UI.AMBAR));
             }
-            if (d.pendSol > 0 && d.pendienteRespuesta()) {
-                avisos.add(UI.nota("Hay " + d.pendSol + " solicitud(es) de repuestos pendiente(s): el total puede cambiar.", UI.AMBAR));
+            boolean bloqueado = d.pendSol > 0 && d.pendienteRespuesta();
+            if (bloqueado) {
+                avisos.add(UI.nota("No se puede enviar el presupuesto: hay " + d.pendSol + " solicitud(es) de repuestos sin autorizar ni rechazar. "
+                        + "Resuélvalas primero para que el precio enviado al cliente sea el correcto.", UI.ROJO));
             }
             c.add(avisos, BorderLayout.CENTER);
-            JPanel botones = UI.fila(
-                    puedePresu ? UI.boton(d.hojaPresupuesto() ? "Generar de nuevo la hoja de presupuesto" : "Generar hoja de presupuesto",
-                            Icono.Tipo.IMPRIMIR, UI.PRINCIPAL, this::generarPresupuesto) : null,
+            UI.Boton generar = puedePresu ? UI.boton(d.hojaPresupuesto() ? "Generar de nuevo la hoja de presupuesto" : "Generar hoja de presupuesto",
+                    Icono.Tipo.IMPRIMIR, UI.PRINCIPAL, this::generarPresupuesto) : null;
+            if (generar != null && bloqueado) {
+                generar.setEnabled(false);
+                generar.setToolTipText("Resuelva primero las solicitudes de repuestos pendientes.");
+            }
+            JPanel botones = UI.fila(generar,
+                    bloqueado ? UI.boton("Ver solicitudes pendientes", Icono.Tipo.INVENTARIO, UI.SECUNDARIO,
+                            () -> pestanas.mostrar(P_SOL)) : null,
                     d.hojaPresupuesto() ? UI.boton("Ver hoja de presupuesto", Icono.Tipo.VER, UI.SECUNDARIO, this::verPresupuesto) : null);
             c.add(botones, BorderLayout.SOUTH);
             col.add(UI.seccion("Presupuesto para el cliente", c));
@@ -338,7 +358,7 @@ public class TicketDetalle extends JPanel {
             for (String m : Catalogos.MEDIOS) {
                 medio.addItem(new ItemCombo(m, m));
             }
-            JTextField obs = UI.campo();
+            JTextField obs = Entrada.largo(UI.campo(), 250);
             UI.Formulario f = new UI.Formulario(2);
             JPanel radios = new JPanel(new GridLayout(2, 1));
             radios.setOpaque(false);
@@ -388,82 +408,98 @@ public class TicketDetalle extends JPanel {
     // ===================== Solicitudes de repuestos =====================
 
     private JComponent tabSolicitudes() {
-        JPanel col = columna();
-        InventarioDAO inv = new InventarioDAO();
-        if (puedeSolicitar) {
-            JComboBox<ItemCombo> rep = UI.combo();
-            rep.addItem(new ItemCombo("", "Seleccione el repuesto..."));
-            try {
-                for (ItemCombo i : inv.repuestosActivos()) {
-                    rep.addItem(i);
-                }
-            } catch (Exception ex) {
-                UI.error(this, ex);
-            }
-            JTextField cant = UI.campo();
-            cant.setText("1");
-            JTextField motivo = UI.campo();
-            UI.Formulario f = new UI.Formulario(3);
-            f.agregar("Repuesto *", rep, 2).agregar("Cantidad *", cant).agregar("Motivo (opcional)", motivo, 3);
-            JPanel c = new JPanel(new BorderLayout(0, 10));
-            c.setOpaque(false);
-            c.add(f, BorderLayout.CENTER);
-            c.add(UI.fila(UI.boton("Enviar solicitud", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
-                try {
-                    UI.info(this, inv.solicitar(uid, id, UI.valorEntero(rep), cant.getText(), motivo.getText()));
-                    recargar(P_SOL);
-                } catch (Exception ex) {
-                    UI.error(this, ex);
-                }
-            })), BorderLayout.SOUTH);
-            col.add(UI.seccion("Solicitar un repuesto para este ticket", c));
-            col.add(espacio());
-        }
-
-        DefaultTableModel m = UI.modelo("N.º", "Fecha", "Repuesto", "Cant.", "Solicitó", "Estado", "Resolvió", "Observación");
+        DefaultTableModel m = UI.modelo("N.º", "Fecha", "Repuesto", "Cant.", "Solicitó", "Estado", "Resolvió", "Acciones");
+        boolean resuelve = puedeResolverSol && d.abierto();
         for (Fila s : d.solicitudes) {
-            m.addRow(new Object[]{s.entero("id_solicitud"), UI.fechaHora(s.fecha("fecha_solicitud")),
+            boolean pendiente = "PENDIENTE".equals(s.str("estado"));
+            m.addRow(new Object[]{s.entero("id_solicitud"), UI.fecha(s.fecha("fecha_solicitud")),
                 s.str("codigo") + " — " + s.str("repuesto"), s.entero("cantidad"), s.str("solicitante"),
                 Catalogos.texto(Catalogos.ESTADOS_SOLICITUD, s.str("estado")), s.texto("autorizador", "—"),
-                s.texto("observacion_resolucion", s.texto("motivo", "—"))});
+                Tablas.unir("Ver", resuelve && pendiente ? "Autorizar" : null, resuelve && pendiente ? "Rechazar" : null)});
         }
         JTable t = UI.tabla(m);
-        UI.anchos(t, 50, 130, 230, 60, 140, 110, 140, 200);
+        UI.anchos(t, 45, 100, 240, 55, 150, 125, 140);
+        Tablas.acciones(t, 7, (fila, accion) -> accionSolicitud((Integer) m.getValueAt(fila, 0), accion));
+        Tablas.anchoAcciones(t, 7, resuelve ? 230 : 70);
         JPanel c = new JPanel(new BorderLayout(0, 10));
         c.setOpaque(false);
         if (d.solicitudes.isEmpty()) {
-            c.add(UI.ayuda("Este ticket no tiene solicitudes de repuestos."), BorderLayout.NORTH);
+            c.add(UI.ayuda("Este ticket no tiene solicitudes de repuestos."
+                    + (puedeSolicitar ? " Use \"" + P_NUEVA_SOL + "\" en el menú ☰ para pedir uno." : "")), BorderLayout.NORTH);
         } else {
+            if (d.pendSol > 0 && d.enDiagnostico()) {
+                c.add(UI.nota("Mientras haya solicitudes pendientes no se puede generar el presupuesto: "
+                        + "el precio que se envía al cliente debe incluir los repuestos autorizados.", UI.AMBAR), BorderLayout.NORTH);
+            }
             c.add(UI.scrollTabla(t, Math.min(320, 44 * d.solicitudes.size() + 40)), BorderLayout.CENTER);
         }
-        if (puedeResolverSol && d.pendSol > 0) {
-            c.add(UI.fila(
-                    UI.boton("Autorizar seleccionada", Icono.Tipo.GUARDAR, UI.EXITO, () -> resolver(t, true)),
-                    UI.boton("Rechazar seleccionada", Icono.Tipo.ELIMINAR, UI.PELIGRO, () -> resolver(t, false))),
-                    BorderLayout.SOUTH);
-        }
-        col.add(UI.seccion("Historial de solicitudes de este ticket", c));
-        return col;
+        return UI.seccion("Solicitudes de repuestos de este ticket", c);
     }
 
-    private void resolver(JTable t, boolean autorizar) {
-        Object v = UI.seleccionado(t, 0);
-        if (v == null) {
-            UI.aviso(this, "Seleccione una solicitud de la tabla.");
+    private void accionSolicitud(int idSol, String accion) {
+        Fila s = d.solicitudes.stream().filter(x -> x.entero("id_solicitud") == idSol).findFirst().orElse(null);
+        if (s == null) {
             return;
         }
-        String obs = JOptionPane.showInputDialog(this, autorizar ? "Observación (opcional):"
-                : "Motivo del rechazo (obligatorio):", autorizar ? "Autorizar solicitud" : "Rechazar solicitud",
-                JOptionPane.QUESTION_MESSAGE);
+        if ("Ver".equals(accion)) {
+            JPanel p = UI.datos(2, "Repuesto", s.str("codigo") + " — " + s.str("repuesto"), "Cantidad", String.valueOf(s.entero("cantidad")),
+                    "Solicitó", s.str("solicitante") + " · " + UI.fechaHora(s.fecha("fecha_solicitud")), "Motivo", s.str("motivo"),
+                    "Estado", Catalogos.texto(Catalogos.ESTADOS_SOLICITUD, s.str("estado")),
+                    "Resolvió", s.esNulo("autorizador") ? "—" : s.str("autorizador") + " · " + UI.fechaHora(s.fecha("fecha_resolucion")),
+                    "Observación de la resolución", s.str("observacion_resolucion"), "", "");
+            p.setPreferredSize(new java.awt.Dimension(600 + 10 * Util.Letra.EXTRA, p.getPreferredSize().height + 30));
+            Dialogo.contenido(this, "Solicitud N.º " + idSol, p);
+            return;
+        }
+        boolean autorizar = "Autorizar".equals(accion);
+        String obs = Dialogo.pedirTexto(this, (autorizar ? "Autorizar" : "Rechazar") + " solicitud N.º " + idSol,
+                s.str("codigo") + " — " + s.str("repuesto") + " × " + s.entero("cantidad")
+                        + (autorizar ? "\nObservación (opcional):" : "\nEscriba el motivo del rechazo:"), !autorizar, 250);
         if (obs == null) {
             return;
         }
         try {
-            UI.info(this, new InventarioDAO().resolver(uid, (Integer) v, autorizar, obs, id));
+            UI.info(this, new InventarioDAO().resolver(uid, idSol, autorizar, obs, id));
             recargar(P_SOL);
         } catch (Exception ex) {
             UI.error(this, ex);
         }
+    }
+
+    /** El técnico pide un repuesto para este ticket (sección aparte de la tabla). */
+    private JComponent formSolicitud() {
+        InventarioDAO inv = new InventarioDAO();
+        JComboBox<ItemCombo> rep = UI.combo();
+        rep.addItem(new ItemCombo("", "Seleccione el repuesto..."));
+        try {
+            for (ItemCombo i : inv.repuestosActivos()) {
+                rep.addItem(i);
+            }
+        } catch (Exception ex) {
+            UI.error(this, ex);
+        }
+        JTextField cant = Entrada.entero(UI.campo(), 4);
+        cant.setText("1");
+        JTextField motivo = Entrada.largo(UI.campo(), 250);
+        Cambios cambios = Cambios.vigilar(rep, cant, motivo);
+        UI.Formulario f = new UI.Formulario(3);
+        f.agregar("Repuesto *", rep, 2).agregar("Cantidad *", cant).agregar("Motivo (opcional)", motivo, 3);
+        JPanel c = new JPanel(new BorderLayout(0, 10));
+        c.setOpaque(false);
+        c.add(f, BorderLayout.CENTER);
+        c.add(UI.fila(UI.boton("Enviar solicitud", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            if (!new Validador().eleccion(rep, "Seleccione el repuesto.").entero(cant, "La cantidad", 1, 9999, true).ok(this)) {
+                return;
+            }
+            try {
+                UI.info(this, inv.solicitar(uid, id, UI.valorEntero(rep), cant.getText(), motivo.getText()));
+                cambios.marcarGuardado();
+                recargar(P_SOL);
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
+        })), BorderLayout.SOUTH);
+        return UI.seccion("Solicitar un repuesto para este ticket", c);
     }
 
     // ===================== Reparación =====================
@@ -471,8 +507,9 @@ public class TicketDetalle extends JPanel {
     private JComponent tabReparacion() {
         JPanel col = columna();
         if (puedeRep) {
-            JTextArea trabajo = UI.area();
+            JTextArea trabajo = Entrada.largo(UI.area(), 2000);
             trabajo.setText(d.repDocumentada ? d.rep.texto("trabajo_realizado", "") : "");
+            Cambios.vigilar(trabajo);
             JPanel c = new JPanel(new BorderLayout(0, 10));
             c.setOpaque(false);
             c.add(UI.ayuda("Describa el trabajo realizado. Puede guardar el avance y cerrar la reparación después."), BorderLayout.NORTH);
@@ -495,6 +532,9 @@ public class TicketDetalle extends JPanel {
     }
 
     private void guardarReparacion(JTextArea trabajo, String resultado) {
+        if (!new Validador().texto(trabajo, "El trabajo realizado", 10, true).ok(this)) {
+            return;
+        }
         if (!resultado.isEmpty() && !UI.confirmar(this, "¿Guardar el trabajo y marcar el ticket como "
                 + Catalogos.texto(Catalogos.ESTADOS, resultado) + "?")) {
             return;
@@ -579,7 +619,7 @@ public class TicketDetalle extends JPanel {
         UI.Cartas datosPago = new UI.Cartas();
 
         // Efectivo
-        JTextField recibido = UI.campo();
+        JTextField recibido = Entrada.monto(UI.campo());
         JLabel cambio = UI.etiqueta("Cambio: —", 17, true, UI.VERDE);
         recibido.getDocument().addDocumentListener(new DocumentListener() {
             private void calcular() {
@@ -611,8 +651,8 @@ public class TicketDetalle extends JPanel {
         for (String s : Catalogos.MARCAS_TARJETA) {
             marca.addItem(new ItemCombo(s, s));
         }
-        JTextField u4 = UI.campo();
-        JTextField aut = UI.campo();
+        JTextField u4 = Entrada.digitos(UI.campo(), 4);
+        JTextField aut = Entrada.codigo(UI.campo(), 12);
         UI.Formulario ft = new UI.Formulario(2);
         ft.agregar("Tipo de tarjeta *", tipoT).agregar("Marca *", marca)
                 .agregar("Últimos 4 dígitos *", u4).agregar("N.º de autorización del voucher *", aut);
@@ -627,7 +667,7 @@ public class TicketDetalle extends JPanel {
         for (String s : Catalogos.BANCOS) {
             banco.addItem(new ItemCombo(s, s));
         }
-        JTextField ref = UI.campo();
+        JTextField ref = Entrada.codigo(UI.campo(), 20);
         UI.Formulario ftr = new UI.Formulario(2);
         ftr.agregar("Banco *", banco).agregar("Referencia o comprobante *", ref);
 
@@ -645,7 +685,27 @@ public class TicketDetalle extends JPanel {
         c.setOpaque(false);
         c.add(ff, BorderLayout.NORTH);
         c.add(datosPago, BorderLayout.CENTER);
+        Cambios.vigilar(forma, recibido, tipoT, marca, u4, aut, banco, ref);
         c.add(UI.fila(UI.boton("Entregar equipo y emitir factura", Icono.Tipo.FACTURA, UI.EXITO, () -> {
+            String fp = UI.valor(forma);
+            Validador v = new Validador().eleccion(forma, "Seleccione la forma de pago.");
+            if ("EFECTIVO".equals(fp)) {
+                v.monto(recibido, "El monto recibido", true);
+                if (recibido.getText().matches(TicketDAO.RE_MONTO)) {
+                    v.regla(new BigDecimal(recibido.getText()).compareTo(d.totalFactura) >= 0, recibido,
+                            "El monto recibido no alcanza para el total (" + UI.dinero(d.totalFactura) + ").");
+                }
+            } else if ("TARJETA".equals(fp)) {
+                v.eleccion(tipoT, "Seleccione el tipo de tarjeta.").eleccion(marca, "Seleccione la marca de la tarjeta.")
+                        .regla(u4.getText().matches("\\d{4}"), u4, "Escriba los últimos 4 dígitos de la tarjeta.")
+                        .regla(aut.getText().trim().length() >= 4, aut, "Escriba el número de autorización del voucher (mínimo 4 caracteres).");
+            } else if ("TRANSFERENCIA".equals(fp)) {
+                v.eleccion(banco, "Seleccione el banco.")
+                        .regla(ref.getText().trim().length() >= 4, ref, "Escriba la referencia de la transferencia (mínimo 4 caracteres).");
+            }
+            if (!v.ok(this)) {
+                return;
+            }
             Map<String, String> datos = new HashMap<>();
             datos.put("monto_recibido", recibido.getText());
             datos.put("tarjeta_tipo", UI.valor(tipoT));

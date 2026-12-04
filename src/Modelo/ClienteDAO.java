@@ -53,11 +53,16 @@ public class ClienteDAO {
 
     /** Mismas reglas que la versión web. */
     public static void validar(Cliente c) throws ReglaNegocio {
+        if (c.identificacion != null) {
+            c.identificacion = Util.Formatos.identidad(c.identificacion, true) == null ? c.identificacion
+                    : Util.Formatos.identidad(c.identificacion, true);
+        }
         StringBuilder err = new StringBuilder();
-        if (c.nombre == null || c.nombre.isEmpty() || c.nombre.length() > 120) err.append("• El nombre es obligatorio (máximo 120 caracteres).\n");
-        if (c.identificacion != null && c.identificacion.length() > 30) err.append("• La identificación no puede pasar de 30 caracteres.\n");
-        if (c.telefono == null || !c.telefono.matches("[0-9+()\\s-]{7,25}")) err.append("• El teléfono es obligatorio (7 a 25 caracteres: números, espacios, + - ( )).\n");
-        if (c.correo != null && (!c.correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || c.correo.length() > 120)) err.append("• El correo no es válido.\n");
+        if (c.nombre == null || c.nombre.length() > 120 || !c.nombre.matches(Util.Formatos.RE_TEXTO_GENERAL)
+                || !Util.Formatos.textoRazonable(c.nombre, 3)) err.append("• El nombre es obligatorio (al menos 3 letras, máximo 120 caracteres).\n");
+        if (c.identificacion != null && Util.Formatos.identidad(c.identificacion, true) == null) err.append("• La identificación debe ser de 13 dígitos (0801-1990-01234) o un RTN de 14 dígitos.\n");
+        if (c.telefono == null || !c.telefono.matches(Util.Formatos.RE_TELEFONO)) err.append("• El teléfono debe tener el formato (+504) 9999-9999.\n");
+        if (c.correo != null && !Util.Formatos.correo(c.correo)) err.append("• El correo no es válido.\n");
         if (c.direccion != null && c.direccion.length() > 250) err.append("• La dirección no puede pasar de 250 caracteres.\n");
         if (err.length() > 0) {
             throw new ReglaNegocio(err.toString().trim());
@@ -90,6 +95,9 @@ public class ClienteDAO {
 
     /** "Dar de baja" = marcar inactivo. No se borra, porque tiene equipos y tickets asociados. */
     public void cambiarEstado(int id, boolean activo) throws Exception {
+        if (!Util.Permisos.puede("clientes", 'D')) {
+            throw new ReglaNegocio("Su rol no puede activar ni desactivar clientes.");
+        }
         if (!activo) {
             reglaDesactivar(id);
         }

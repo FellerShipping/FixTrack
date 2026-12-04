@@ -10,7 +10,7 @@ import javax.swing.Icon;
 
 public class Icono implements Icon {
     public enum Tipo { INICIO, CLIENTES, EQUIPOS, TICKETS, REPORTES, SALIR, NUEVO, GUARDAR, EDITAR, ELIMINAR, BUSCAR,
-        INVENTARIO, FACTURA, USUARIOS, IMPRIMIR, VER, VOLVER, ACTIVAR }
+        INVENTARIO, FACTURA, USUARIOS, IMPRIMIR, VER, VOLVER, ACTIVAR, MENU, OK, ALERTA, ERROR, PREGUNTA }
 
     private final Tipo tipo;
     private final int size;
@@ -139,6 +139,28 @@ public class Icono implements Icon {
                 g2.drawLine(s * 16 / 100, s / 2, s * 84 / 100, s / 2);
                 g2.drawLine(s * 16 / 100, s / 2, s * 40 / 100, s * 26 / 100);
                 g2.drawLine(s * 16 / 100, s / 2, s * 40 / 100, s * 74 / 100);
+                break;
+            case MENU:         // tres rayitas
+                g2.drawLine(s * 14 / 100, s * 26 / 100, s * 86 / 100, s * 26 / 100);
+                g2.drawLine(s * 14 / 100, s / 2, s * 86 / 100, s / 2);
+                g2.drawLine(s * 14 / 100, s * 74 / 100, s * 86 / 100, s * 74 / 100);
+                break;
+            case OK:           // visto
+                g2.drawPolyline(new int[]{s * 18 / 100, s * 42 / 100, s * 84 / 100},
+                        new int[]{s * 52 / 100, s * 76 / 100, s * 28 / 100}, 3);
+                break;
+            case ALERTA:       // signo de exclamación
+                g2.drawLine(s / 2, s * 18 / 100, s / 2, s * 60 / 100);
+                g2.fillOval(s / 2 - s / 14, s * 74 / 100, s / 7, s / 7);
+                break;
+            case ERROR:        // equis
+                g2.drawLine(s * 24 / 100, s * 24 / 100, s * 76 / 100, s * 76 / 100);
+                g2.drawLine(s * 76 / 100, s * 24 / 100, s * 24 / 100, s * 76 / 100);
+                break;
+            case PREGUNTA:     // signo de pregunta
+                g2.drawArc(s * 30 / 100, s * 14 / 100, s * 40 / 100, s * 34 / 100, 160, -250);
+                g2.drawLine(s / 2, s * 48 / 100, s / 2, s * 62 / 100);
+                g2.fillOval(s / 2 - s / 14, s * 74 / 100, s / 7, s / 7);
                 break;
             case ACTIVAR:      // flechas en círculo
                 g2.drawArc(s * 16 / 100, s * 16 / 100, s * 68 / 100, s * 68 / 100, 40, 280);

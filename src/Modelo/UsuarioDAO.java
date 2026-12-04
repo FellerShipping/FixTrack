@@ -52,18 +52,17 @@ public class UsuarioDAO {
 
     /** 13 dígitos -> 0801-1990-01234. Devuelve null si no tiene 13 dígitos. */
     public static String normalizarIdentidad(String s) {
-        String d = s == null ? "" : s.replaceAll("\\D", "");
-        return d.length() == 13 ? d.substring(0, 4) + "-" + d.substring(4, 8) + "-" + d.substring(8) : null;
+        return Util.Formatos.identidad(s, false);
     }
 
     private void validar(Fila v, boolean crear) throws ReglaNegocio {
         StringBuilder err = new StringBuilder();
         String nombre = v.texto("nombre", "");
-        if (nombre.isEmpty() || nombre.length() > 100) err.append("• El nombre completo es obligatorio (máximo 100 caracteres).\n");
-        if (normalizarIdentidad(v.str("identidad")) == null) err.append("• El número de identidad debe tener 13 dígitos (ej. 0801-1990-01234).\n");
-        if (!v.texto("telefono", "").matches("[0-9+()\\s-]{7,25}")) err.append("• El teléfono es obligatorio (7 a 25 caracteres: números, espacios, + - ( )).\n");
-        String correo = v.texto("correo", "");
-        if (!correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || correo.length() > 120) err.append("• El correo electrónico no es válido.\n");
+        if (nombre.length() > 100 || !nombre.matches(Util.Formatos.RE_NOMBRE_PERSONA) || !nombre.trim().contains(" ")
+                || !Util.Formatos.textoRazonable(nombre, 5)) err.append("• Escriba el nombre y apellido (solo letras, máximo 100 caracteres).\n");
+        if (normalizarIdentidad(v.str("identidad")) == null) err.append("• El número de identidad debe tener 13 dígitos (0801-1990-01234).\n");
+        if (!v.texto("telefono", "").matches(Util.Formatos.RE_TELEFONO)) err.append("• El teléfono debe tener el formato (+504) 9999-9999.\n");
+        if (!Util.Formatos.correo(v.texto("correo", ""))) err.append("• El correo electrónico no es válido.\n");
         if (!v.texto("usuario", "").matches("[a-z0-9._]{3,50}")) err.append("• El nombre de usuario debe tener de 3 a 50 caracteres: letras minúsculas, números, punto o guion bajo.\n");
         if (crear) {
             String p = v.texto("password", "");
@@ -107,6 +106,7 @@ public class UsuarioDAO {
 
     /** v: nombre, identidad, telefono, correo, usuario, password, id_rol, estado */
     public void crear(Fila v) throws Exception {
+        if (!Util.Permisos.puede("usuarios", 'C')) throw new ReglaNegocio("Acción no permitida.");
         v.put("usuario", v.texto("usuario", "").toLowerCase());
         v.put("correo", v.texto("correo", "").toLowerCase());
         validar(v, true);
@@ -119,6 +119,7 @@ public class UsuarioDAO {
     }
 
     public void editar(int id, Fila v, int idSesion) throws Exception {
+        if (!Util.Permisos.puede("usuarios", 'E')) throw new ReglaNegocio("Acción no permitida.");
         Fila act = cargar(id);
         if (act == null) {
             throw new ReglaNegocio("Usuario no encontrado.");
@@ -148,6 +149,7 @@ public class UsuarioDAO {
     }
 
     public void cambiarEstado(int id, boolean activar, int idSesion) throws Exception {
+        if (!Util.Permisos.puede("usuarios", 'D')) throw new ReglaNegocio("Acción no permitida.");
         Fila act = cargar(id);
         if (act == null) {
             throw new ReglaNegocio("Usuario no encontrado.");
@@ -164,6 +166,7 @@ public class UsuarioDAO {
 
     /** Genera una contraseña temporal, la guarda (con hash) y la devuelve para entregarla al empleado. */
     public String restablecerClave(int id) throws Exception {
+        if (!Util.Permisos.puede("usuarios", 'E')) throw new ReglaNegocio("Acción no permitida.");
         if (cargar(id) == null) {
             throw new ReglaNegocio("Usuario no encontrado.");
         }
@@ -176,17 +179,5 @@ public class UsuarioDAO {
         sb.append(2 + r.nextInt(8));
         BD.ejecutar("UPDATE usuarios SET password_hash = ? WHERE id_usuario = ?", BCrypt.hash(sb.toString()), id);
         return sb.toString();
-    }
-
-    /** El usuario de la sesión cambia su propia contraseña. */
-    public void cambiarMiClave(int id, String actual, String nueva) throws Exception {
-        Fila f = BD.fila("SELECT password_hash FROM usuarios WHERE id_usuario = ?", id);
-        if (f == null || !BCrypt.verificar(actual, f.str("password_hash"))) {
-            throw new ReglaNegocio("La contraseña actual no es correcta.");
-        }
-        if (nueva.length() < 8 || !nueva.matches(".*[A-Za-z].*") || !nueva.matches(".*\\d.*")) {
-            throw new ReglaNegocio("La nueva contraseña debe tener al menos 8 caracteres, con letras y números.");
-        }
-        BD.ejecutar("UPDATE usuarios SET password_hash = ? WHERE id_usuario = ?", BCrypt.hash(nueva), id);
     }
 }

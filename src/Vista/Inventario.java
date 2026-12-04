@@ -10,84 +10,96 @@ import java.util.List;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.RowFilter;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
 
 /**
- * Inventario de repuestos: existencias, solicitudes de los técnicos (el administrador las autoriza),
- * registro de repuestos, movimientos y su historial.
+ * Inventario de repuestos: existencias, solicitudes de los técnicos (el administrador las autoriza o rechaza
+ * fila por fila), registro de repuestos, movimientos e historial. Se cambia de sección con el menú ☰.
  */
 public class Inventario extends JPanel {
 
-    private static final String P_EXIST = "Existencias", P_SOL = "Solicitudes de repuestos",
-            P_REP = "Registrar repuesto", P_MOV = "Registrar movimiento", P_HIST = "Historial de movimientos";
+    private static final String S_EXIST = "Existencias", S_SOL = "Solicitudes de repuestos", S_NUEVA_SOL = "Nueva solicitud",
+            S_REP = "Registrar repuesto", S_MOV = "Registrar movimiento", S_HIST = "Historial de movimientos";
 
     private final InventarioDAO dao = new InventarioDAO();
     private final boolean esAdmin = Sesion.esAdministrador();
     private final boolean esTecnico = Sesion.esTecnico();
     private final boolean verCostos = !esTecnico;   // el técnico consulta existencias, no costos
     private final boolean verMovs = esAdmin || Sesion.esGerente();
-    private final UI.Pestanas pestanas = new UI.Pestanas();
+    private final Secciones secciones = new Secciones();
 
     // Existencias
     private DefaultTableModel mRep;
     private JTable tRep;
     private JComboBox<ItemCombo> fSituacion, fEstado;
-    private JLabel lblRep;
+    private final JLabel lblRep = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
     // Solicitudes
     private DefaultTableModel mSol;
     private JTable tSol;
     private JComboBox<ItemCombo> fEstadoSol;
-    // Registrar / editar repuesto
-    private int editando = 0;
-    private JLabel lblTituloRep, lblCodigo;
-    private JTextField txtNombre, txtCosto, txtMinimo, txtInicial;
-    private JPanel celdaInicial;
+    private final JLabel lblSol = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
+    private List<Fila> solicitudes = new java.util.ArrayList<>();
+    // Nueva solicitud (técnico)
+    private JComboBox<ItemCombo> cmbTicketSol, cmbRepSol;
     // Movimientos
-    private JComboBox<ItemCombo> cmbRepMov, cmbTipoMov;
-    private JTextField txtCantMov, txtObsMov;
+    private JComboBox<ItemCombo> cmbRepMov;
     private DefaultTableModel mMov;
     private JComboBox<ItemCombo> fTipoMov, fUsuarioMov;
     private JTextField fDesde, fHasta;
-    private JLabel lblMov;
+    private final JLabel lblMov = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
 
     public Inventario() {
         this(null);
     }
 
-    public Inventario(String pestana) {
+    public Inventario(String seccion) {
         setLayout(new BorderLayout());
         setBackground(UI.GRIS_CLARO);
-        JPanel pagina = UI.pagina();
-        UI.apilar(pagina, UI.encabezado(Icono.Tipo.INVENTARIO, "Inventario",
-                esTecnico ? "Consulte existencias y solicite los repuestos que necesita"
-                        : "Existencias, movimientos y solicitudes de repuestos"), 22);
-
-        pestanas.agregar(P_EXIST, Icono.Tipo.INVENTARIO, tabExistencias());
-        pestanas.agregar(P_SOL, Icono.Tipo.TICKETS, tabSolicitudes());
+        secciones.agregar(S_EXIST, Icono.Tipo.INVENTARIO, tabExistencias());
+        secciones.agregar(S_SOL, Icono.Tipo.TICKETS, tabSolicitudes());
+        if (esTecnico && Permisos.puede("inventario", 'S')) {
+            secciones.agregarDesplazable(S_NUEVA_SOL, Icono.Tipo.NUEVO, formSolicitud());
+        }
         if (Permisos.puede("inventario", 'C')) {
-            pestanas.agregar(P_REP, Icono.Tipo.NUEVO, tabRepuesto());
+            secciones.agregarDesplazable(S_REP, Icono.Tipo.NUEVO, tabRepuesto());
         }
         if (Permisos.puede("inventario", 'E')) {
-            pestanas.agregar(P_MOV, Icono.Tipo.ACTIVAR, tabMovimiento());
+            secciones.agregarDesplazable(S_MOV, Icono.Tipo.ACTIVAR, tabMovimiento());
         }
         if (verMovs) {
-            pestanas.agregar(P_HIST, Icono.Tipo.BUSCAR, tabHistorial());
+            secciones.agregar(S_HIST, Icono.Tipo.BUSCAR, tabHistorial());
         }
-        UI.apilar(pagina, pestanas, 0);
-        add(UI.conScroll(pagina), BorderLayout.CENTER);
-
+        add(UI.pantalla(UI.encabezado(Icono.Tipo.INVENTARIO, "Inventario",
+                esTecnico ? "Consulte existencias y solicite los repuestos que necesita"
+                        : "Existencias, movimientos y solicitudes de repuestos"), secciones), BorderLayout.CENTER);
         cargarRepuestos();
         cargarSolicitudes();
         if (verMovs) {
             cargarMovimientos();
         }
-        if (pestana != null) {
-            pestanas.mostrar(pestana);
+        if (seccion != null) {
+            secciones.mostrarSinPreguntar(seccion);
         }
+    }
+
+    private static Runnable filtroCombinado(JTable t, JPanel buscador, Runnable extra) {
+        JTextField txt = (JTextField) buscador.getComponent(1);
+        txt.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { extra.run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { extra.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { }
+        });
+        return extra;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TableRowSorter<javax.swing.table.TableModel> sorter(JTable t) {
+        return (TableRowSorter<javax.swing.table.TableModel>) t.getRowSorter();
     }
 
     // ===================== Existencias =====================
@@ -105,31 +117,21 @@ public class Inventario extends JPanel {
         fSituacion.addActionListener(e -> cargarRepuestos());
         fEstado.addActionListener(e -> cargarRepuestos());
 
-        mRep = verCostos ? UI.modelo("ID", "Código", "Nombre", "Costo ref.", "Existencia", "Mínimo", "Situación", "Estado")
-                : UI.modelo("ID", "Código", "Nombre", "Existencia", "Mínimo", "Situación", "Estado");
+        mRep = verCostos ? UI.modelo("ID", "Código", "Nombre", "Costo ref.", "Existencia", "Mínimo", "Situación", "Estado", "Acciones")
+                : UI.modelo("ID", "Código", "Nombre", "Existencia", "Mínimo", "Situación", "Estado", "Acciones");
         tRep = UI.tabla(mRep);
-        tRep.removeColumn(tRep.getColumnModel().getColumn(0));   // el ID queda oculto
-        lblRep = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
-
+        tRep.removeColumn(tRep.getColumnModel().getColumn(0));
+        JPanel buscador = UI.buscador(tRep);
+        int colAcc = mRep.getColumnCount() - 1;
+        Tablas.acciones(tRep, colAcc, this::accionRepuesto);
+        Tablas.anchoAcciones(tRep, colAcc, esAdmin ? 190 : 10);
+        if (!esAdmin) {
+            tRep.removeColumn(tRep.getColumnModel().getColumn(tRep.convertColumnIndexToView(colAcc)));
+        }
+        filtroCombinado(tRep, buscador, () -> lblRep.setText(tRep.getRowCount() + " repuesto(s)"));
         UI.Formulario filtros = new UI.Formulario(3);
-        filtros.agregar("Situación", fSituacion).agregar("Estado", fEstado);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
-        JPanel arriba = new JPanel(new BorderLayout(0, 8));
-        arriba.setOpaque(false);
-        arriba.add(filtros, BorderLayout.NORTH);
-        arriba.add(UI.cabecera("Repuestos", UI.buscador(tRep)), BorderLayout.CENTER);
-        c.add(arriba, BorderLayout.NORTH);
-        c.add(UI.scrollTabla(tRep, 400), BorderLayout.CENTER);
-        JPanel abajo = new JPanel(new BorderLayout(0, 8));
-        abajo.setOpaque(false);
-        abajo.add(lblRep, BorderLayout.NORTH);
-        abajo.add(UI.fila(
-                Permisos.puede("inventario", 'E') ? UI.boton("Editar seleccionado", Icono.Tipo.EDITAR, UI.PRINCIPAL, this::editarSeleccionado) : null,
-                Permisos.puede("inventario", 'D') ? UI.boton("Activar / desactivar", Icono.Tipo.ACTIVAR, UI.PELIGRO, this::cambiarEstado) : null),
-                BorderLayout.CENTER);
-        c.add(abajo, BorderLayout.SOUTH);
-        return UI.seccion(null, c);
+        filtros.agregar("Situación", fSituacion).agregar("Estado", fEstado).agregar("Buscar", buscador);
+        return UI.listado(filtros, UI.scrollTabla(tRep, 300), lblRep);
     }
 
     private void cargarRepuestos() {
@@ -143,125 +145,141 @@ public class Inventario extends JPanel {
                 if (activo && ex <= min) {
                     alerta++;
                 }
+                String acciones = Tablas.unir(Permisos.puede("inventario", 'E') ? "Editar" : null,
+                        Permisos.puede("inventario", 'D') ? (activo ? "Desactivar" : "Activar") : null);
                 String sit = InventarioDAO.situacion(ex, min);
                 if (verCostos) {
                     mRep.addRow(new Object[]{q.entero("id_repuesto"), q.str("codigo"), q.str("nombre"),
-                        UI.dinero(q.decimal("costo_referencia")), ex, min, sit, activo ? "Activo" : "Inactivo"});
+                        UI.dinero(q.decimal("costo_referencia")), ex, min, sit, activo ? "Activo" : "Inactivo", acciones});
                 } else {
                     mRep.addRow(new Object[]{q.entero("id_repuesto"), q.str("codigo"), q.str("nombre"), ex, min, sit,
-                        activo ? "Activo" : "Inactivo"});
+                        activo ? "Activo" : "Inactivo", acciones});
                 }
             }
-            lblRep.setText(lista.size() + " repuesto(s)" + (alerta > 0 ? "  ·  " + alerta + " en o bajo el mínimo" : ""));
+            lblRep.setText(tRep.getRowCount() + " repuesto(s)" + (alerta > 0 ? "  ·  " + alerta + " en o bajo el mínimo" : ""));
             if (UI.valor(fSituacion).isEmpty() && UI.valor(fEstado).isEmpty()) {
-                pestanas.rotular(P_EXIST, alerta > 0 ? P_EXIST + " (" + alerta + " bajo mínimo)" : P_EXIST);
+                secciones.rotular(S_EXIST, alerta > 0 ? S_EXIST + " (" + alerta + " bajo mínimo)" : S_EXIST);
             }
         } catch (Exception ex) {
             UI.error(this, ex);
         }
     }
 
-    private int repuestoSeleccionado() {
-        int f = tRep.getSelectedRow();
-        if (f < 0) {
-            UI.aviso(this, "Seleccione un repuesto de la tabla primero.");
-            return -1;
-        }
-        return (Integer) mRep.getValueAt(tRep.convertRowIndexToModel(f), 0);
-    }
-
-    private void cambiarEstado() {
-        int id = repuestoSeleccionado();
-        if (id < 0) {
-            return;
-        }
-        int fila = tRep.convertRowIndexToModel(tRep.getSelectedRow());
-        boolean activo = "Activo".equals(mRep.getValueAt(fila, mRep.getColumnCount() - 1));
+    private void accionRepuesto(int fila, String accion) {
+        int id = (Integer) mRep.getValueAt(fila, 0);
         String nombre = String.valueOf(mRep.getValueAt(fila, 2));
-        if (!UI.confirmar(this, (activo ? "¿Desactivar" : "¿Activar") + " el repuesto \"" + nombre + "\"?")) {
-            return;
-        }
         try {
-            dao.cambiarEstadoRepuesto(id, !activo);
-            cargarRepuestos();
+            if ("Editar".equals(accion)) {
+                editarRepuesto(id);
+            } else {
+                boolean activar = "Activar".equals(accion);
+                if (activar ? UI.confirmar(this, "¿Activar el repuesto \"" + nombre + "\"?")
+                        : Dialogo.confirmarPeligro(this, "Desactivar repuesto", "\"" + nombre
+                        + "\" dejará de aparecer para solicitudes y movimientos.", "Desactivar")) {
+                    dao.cambiarEstadoRepuesto(id, activar);
+                    cargarRepuestos();
+                    recargarCombos();
+                }
+            }
         } catch (Exception ex) {
             UI.error(this, ex);
         }
     }
 
-    // ===================== Registrar / editar repuesto =====================
+    // ===================== Repuesto: registrar y editar =====================
+
+    /** Formulario de repuesto. La existencia inicial solo se pide al registrar. */
+    private static class FormRepuesto {
+        final JTextField nombre = Entrada.textoGeneral(UI.campo(), 100);
+        final JTextField costo = Entrada.monto(UI.campo());
+        final JTextField minimo = Entrada.entero(UI.campo(), 4);
+        final JTextField inicial = Entrada.entero(UI.campo(), 5);
+        final JPanel panel;
+        final Cambios cambios;
+        final boolean crear;
+
+        FormRepuesto(boolean crear, String codigo) {
+            this.crear = crear;
+            UI.Formulario f = new UI.Formulario(2);
+            f.agregar("Nombre del repuesto *", nombre, 2).agregar("Costo de referencia (L.) *", costo)
+                    .agregar("Stock mínimo *", minimo);
+            if (crear) {
+                f.agregar("Existencia inicial (opcional)", inicial);
+            }
+            JPanel p = new JPanel(new BorderLayout(0, 12));
+            p.setOpaque(false);
+            p.add(UI.ayuda(codigo == null ? "El código se asigna solo (REP-001, REP-002...)."
+                    : "Código " + codigo + " (no se puede cambiar)."), BorderLayout.NORTH);
+            p.add(f, BorderLayout.CENTER);
+            panel = p;
+            cambios = Cambios.vigilar(nombre, costo, minimo, inicial);
+        }
+
+        boolean validar(java.awt.Component origen) {
+            return new Validador()
+                    .texto(nombre, "El nombre", 3, true)
+                    .monto(costo, "El costo de referencia", true)
+                    .entero(minimo, "El stock mínimo", 1, 9999, true)
+                    .entero(inicial, "La existencia inicial", 1, 99999, false)
+                    .ok(origen);
+        }
+
+        void limpiar() {
+            for (JTextField t : new JTextField[]{nombre, costo, minimo, inicial}) {
+                t.setText("");
+            }
+            cambios.marcarGuardado();
+        }
+    }
+
+    private FormRepuesto formRep;
 
     private JComponent tabRepuesto() {
-        lblTituloRep = UI.tituloSeccion("Nuevo repuesto");
-        lblCodigo = UI.etiqueta("El código se asigna solo (REP-001, REP-002...).", 14, false, UI.GRIS_MEDIO);
-        txtNombre = UI.campo();
-        txtCosto = UI.campo();
-        txtMinimo = UI.campo();
-        txtInicial = UI.campo();
-        celdaInicial = UI.celda("Existencia inicial (opcional)", txtInicial);
-        UI.Formulario f = new UI.Formulario(2);
-        f.agregar("Nombre *", txtNombre, 2).agregar("Costo de referencia (L.) *", txtCosto).agregar("Stock mínimo *", txtMinimo)
-                .agregar(null, celdaInicial);
-        UI.Tarjeta t = new UI.Tarjeta();
-        t.setLayout(new BorderLayout(0, 12));
-        JPanel arriba = new JPanel(new BorderLayout(0, 4));
-        arriba.setOpaque(false);
-        arriba.add(lblTituloRep, BorderLayout.NORTH);
-        arriba.add(lblCodigo, BorderLayout.CENTER);
-        t.add(arriba, BorderLayout.NORTH);
-        t.add(f, BorderLayout.CENTER);
-        t.add(UI.fila(UI.boton("Guardar repuesto", Icono.Tipo.GUARDAR, UI.PRINCIPAL, this::guardarRepuesto),
-                UI.boton("Limpiar / nuevo", Icono.Tipo.NUEVO, UI.SECUNDARIO, this::limpiarRepuesto)), BorderLayout.SOUTH);
-        return t;
-    }
-
-    private void editarSeleccionado() {
-        int id = repuestoSeleccionado();
-        if (id < 0 || txtNombre == null) {
-            return;
-        }
-        try {
-            Fila r = dao.repuesto(id);
-            editando = id;
-            lblTituloRep.setText("Editar repuesto");
-            lblCodigo.setText("Código: " + r.str("codigo") + "  (no se puede cambiar)  ·  existencia actual: " + r.entero("existencia"));
-            txtNombre.setText(r.str("nombre"));
-            txtCosto.setText(UI.monto(r.decimal("costo_referencia")));
-            txtMinimo.setText(String.valueOf(r.entero("stock_minimo")));
-            celdaInicial.setVisible(false);
-            pestanas.mostrar(P_REP);
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
-    }
-
-    private void limpiarRepuesto() {
-        editando = 0;
-        lblTituloRep.setText("Nuevo repuesto");
-        lblCodigo.setText("El código se asigna solo (REP-001, REP-002...).");
-        txtNombre.setText("");
-        txtCosto.setText("");
-        txtMinimo.setText("");
-        txtInicial.setText("");
-        celdaInicial.setVisible(true);
-    }
-
-    private void guardarRepuesto() {
-        try {
-            if (editando == 0) {
-                String codigo = dao.crearRepuesto(txtNombre.getText(), txtCosto.getText(), txtMinimo.getText(),
-                        txtInicial.getText(), Sesion.getId());
-                UI.info(this, "Repuesto registrado con el código " + codigo + ".");
-            } else {
-                dao.editarRepuesto(editando, txtNombre.getText(), txtCosto.getText(), txtMinimo.getText());
-                UI.info(this, "Repuesto actualizado correctamente.");
+        formRep = new FormRepuesto(true, null);
+        JPanel c = new JPanel(new BorderLayout(0, 16));
+        c.setOpaque(false);
+        c.add(formRep.panel, BorderLayout.CENTER);
+        c.add(UI.fila(UI.boton("Guardar repuesto", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            if (!formRep.validar(this)) {
+                return;
             }
-            limpiarRepuesto();
-            recargarCombos();
+            try {
+                String codigo = dao.crearRepuesto(formRep.nombre.getText(), formRep.costo.getText(), formRep.minimo.getText(),
+                        formRep.inicial.getText(), Sesion.getId());
+                UI.info(this, "Repuesto registrado con el código " + codigo + ".");
+                formRep.limpiar();
+                recargarCombos();
+                cargarRepuestos();
+                secciones.mostrar(S_EXIST);
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
+        }), UI.boton("Limpiar", Icono.Tipo.NUEVO, UI.SECUNDARIO, formRep::limpiar)), BorderLayout.SOUTH);
+        return UI.seccion("Nuevo repuesto", c);
+    }
+
+    private void editarRepuesto(int id) throws Exception {
+        Fila r = dao.repuesto(id);
+        FormRepuesto f = new FormRepuesto(false, r.str("codigo"));
+        f.nombre.setText(r.str("nombre"));
+        f.costo.setText(UI.monto(r.decimal("costo_referencia")));
+        f.minimo.setText(String.valueOf(r.entero("stock_minimo")));
+        f.cambios.marcarGuardado();
+        if (Dialogo.formulario(this, "Editar repuesto " + r.str("codigo"), f.panel, f.cambios, () -> {
+            if (!f.validar(this)) {
+                return false;
+            }
+            try {
+                dao.editarRepuesto(id, f.nombre.getText(), f.costo.getText(), f.minimo.getText());
+                return true;
+            } catch (Exception ex) {
+                UI.error(this, ex);
+                return false;
+            }
+        })) {
+            UI.info(this, "Repuesto actualizado correctamente.");
             cargarRepuestos();
-            pestanas.mostrar(P_EXIST);
-        } catch (Exception ex) {
-            UI.error(this, ex);
+            recargarCombos();
         }
     }
 
@@ -269,29 +287,39 @@ public class Inventario extends JPanel {
 
     private JComponent tabMovimiento() {
         cmbRepMov = UI.combo();
-        cmbTipoMov = UI.combo();
-        cmbTipoMov.addItem(new ItemCombo("ENTRADA", "Entrada — llegó mercadería"));
-        cmbTipoMov.addItem(new ItemCombo("SALIDA", "Salida — sale una pieza del almacén"));
-        cmbTipoMov.addItem(new ItemCombo("AJUSTE_POSITIVO", "Ajuste (+) — hay más de lo registrado"));
-        cmbTipoMov.addItem(new ItemCombo("AJUSTE_NEGATIVO", "Ajuste (−) — faltan o se dañaron"));
-        txtCantMov = UI.campo();
-        txtObsMov = UI.campo();
+        JComboBox<ItemCombo> tipo = UI.combo();
+        tipo.addItem(new ItemCombo("", "Seleccione el tipo..."));
+        tipo.addItem(new ItemCombo("ENTRADA", "Entrada — llegó mercadería"));
+        tipo.addItem(new ItemCombo("SALIDA", "Salida — sale una pieza del almacén"));
+        tipo.addItem(new ItemCombo("AJUSTE_POSITIVO", "Ajuste (+) — hay más de lo registrado"));
+        tipo.addItem(new ItemCombo("AJUSTE_NEGATIVO", "Ajuste (−) — faltan o se dañaron"));
+        JTextField cant = Entrada.entero(UI.campo(), 5);
+        JTextField obs = Entrada.largo(UI.campo(), 250);
         recargarCombos();
+        Cambios cambios = Cambios.vigilar(cmbRepMov, tipo, cant, obs);
         UI.Formulario f = new UI.Formulario(2);
-        f.agregar("Repuesto *", cmbRepMov, 2).agregar("Tipo de movimiento *", cmbTipoMov).agregar("Cantidad *", txtCantMov)
-                .agregar("Observación (obligatoria para salidas y ajustes)", txtObsMov, 2);
+        f.agregar("Repuesto *", cmbRepMov, 2).agregar("Tipo de movimiento *", tipo).agregar("Cantidad *", cant)
+                .agregar("Observación (obligatoria para salidas y ajustes)", obs, 2);
         JPanel c = new JPanel(new BorderLayout(0, 12));
         c.setOpaque(false);
         c.add(UI.ayuda("La existencia se calcula con todos los movimientos. No se permite dejar existencias negativas."), BorderLayout.NORTH);
         c.add(f, BorderLayout.CENTER);
         c.add(UI.fila(UI.boton("Registrar movimiento", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            boolean conMotivo = !"ENTRADA".equals(UI.valor(tipo));
+            if (!new Validador().eleccion(cmbRepMov, "Seleccione el repuesto.").eleccion(tipo, "Seleccione el tipo de movimiento.")
+                    .entero(cant, "La cantidad", 1, 99999, true)
+                    .regla(!conMotivo || obs.getText().trim().length() >= 5, obs, "Para una salida o un ajuste, escriba el motivo (mínimo 5 caracteres).")
+                    .ok(this)) {
+                return;
+            }
             try {
-                dao.registrarMovimiento(UI.valorEntero(cmbRepMov), UI.valor(cmbTipoMov), txtCantMov.getText(),
-                        txtObsMov.getText(), Sesion.getId());
+                dao.registrarMovimiento(UI.valorEntero(cmbRepMov), UI.valor(tipo), cant.getText(), obs.getText(), Sesion.getId());
                 UI.info(this, "Movimiento registrado correctamente.");
-                txtCantMov.setText("");
-                txtObsMov.setText("");
+                cant.setText("");
+                obs.setText("");
+                tipo.setSelectedIndex(0);
                 recargarCombos();
+                cambios.marcarGuardado();
                 cargarRepuestos();
                 if (verMovs) {
                     cargarMovimientos();
@@ -304,17 +332,19 @@ public class Inventario extends JPanel {
     }
 
     private void recargarCombos() {
-        if (cmbRepMov == null) {
-            return;
-        }
-        cmbRepMov.removeAllItems();
-        cmbRepMov.addItem(new ItemCombo("", "Seleccione el repuesto..."));
-        try {
-            for (ItemCombo i : dao.repuestosActivos()) {
-                cmbRepMov.addItem(i);
+        for (JComboBox<ItemCombo> cmb : java.util.Arrays.asList(cmbRepMov, cmbRepSol)) {
+            if (cmb == null) {
+                continue;
             }
-        } catch (Exception ex) {
-            UI.error(this, ex);
+            cmb.removeAllItems();
+            cmb.addItem(new ItemCombo("", "Seleccione el repuesto..."));
+            try {
+                for (ItemCombo i : dao.repuestosActivos()) {
+                    cmb.addItem(i);
+                }
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
         }
     }
 
@@ -329,22 +359,17 @@ public class Inventario extends JPanel {
         } catch (Exception ex) {
             UI.error(this, ex);
         }
-        fDesde = UI.campo();
-        fDesde.setToolTipText("AAAA-MM-DD");
-        fHasta = UI.campo();
-        fHasta.setToolTipText("AAAA-MM-DD");
+        fDesde = Entrada.fecha(UI.campo());
+        fHasta = Entrada.fecha(UI.campo());
         fTipoMov.addActionListener(e -> cargarMovimientos());
         fUsuarioMov.addActionListener(e -> cargarMovimientos());
 
         UI.Formulario filtros = new UI.Formulario(4);
         filtros.agregar("Tipo", fTipoMov).agregar("Registró", fUsuarioMov)
-                .agregar("Desde (AAAA-MM-DD)", fDesde).agregar("Hasta (AAAA-MM-DD)", fHasta);
+                .agregar("Desde (año-mes-día)", fDesde).agregar("Hasta (año-mes-día)", fHasta);
         mMov = UI.modelo("Fecha", "Repuesto", "Tipo", "Cantidad", "Registró", "Observación");
         JTable t = UI.tabla(mMov);
         UI.anchos(t, 130, 230, 100, 70, 150, 300);
-        lblMov = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
         JPanel arriba = new JPanel(new BorderLayout(0, 8));
         arriba.setOpaque(false);
         arriba.add(filtros, BorderLayout.NORTH);
@@ -354,35 +379,29 @@ public class Inventario extends JPanel {
                     fHasta.setText("");
                     fUsuarioMov.setSelectedIndex(0);
                     fTipoMov.setSelectedIndex(0);
+                    cargarMovimientos();
                 })), BorderLayout.CENTER);
-        c.add(arriba, BorderLayout.NORTH);
-        c.add(UI.scrollTabla(t, 400), BorderLayout.CENTER);
-        c.add(lblMov, BorderLayout.SOUTH);
-        return UI.seccion("Últimos 500 movimientos", c);
+        return UI.listado(arriba, UI.scrollTabla(t, 300), lblMov);
     }
 
     private void cargarMovimientos() {
         if (mMov == null) {
             return;
         }
-        String desde = fDesde.getText().trim(), hasta = fHasta.getText().trim();
-        if (!UI.fechaValida(desde) || !UI.fechaValida(hasta)) {
-            UI.aviso(this, "Escriba las fechas con el formato AAAA-MM-DD (por ejemplo 2026-11-30).");
-            return;
-        }
-        if (!desde.isEmpty() && !hasta.isEmpty() && desde.compareTo(hasta) > 0) {
-            UI.aviso(this, "La fecha inicial no puede ser posterior a la final.");
+        if (!new Validador().fecha(fDesde, "La fecha inicial").fecha(fHasta, "La fecha final")
+                .regla(fDesde.getText().isEmpty() || fHasta.getText().isEmpty() || fDesde.getText().compareTo(fHasta.getText()) <= 0,
+                        fHasta, "La fecha inicial no puede ser posterior a la final.").ok(this)) {
             return;
         }
         mMov.setRowCount(0);
         try {
-            List<Fila> lista = dao.movimientos(UI.valor(fTipoMov), UI.valor(fUsuarioMov), desde, hasta);
+            List<Fila> lista = dao.movimientos(UI.valor(fTipoMov), UI.valor(fUsuarioMov), fDesde.getText().trim(), fHasta.getText().trim());
             for (Fila m : lista) {
                 mMov.addRow(new Object[]{UI.fechaHora(m.fecha("fecha")), m.str("codigo") + " — " + m.str("repuesto"),
                     Catalogos.texto(Catalogos.TIPOS_MOVIMIENTO, m.str("tipo")), m.entero("cantidad"), m.str("usuario"),
                     m.texto("observacion", "—")});
             }
-            lblMov.setText(lista.size() + " movimiento(s)");
+            lblMov.setText(lista.size() + " movimiento(s) (se muestran hasta 500)");
         } catch (Exception ex) {
             UI.error(this, ex);
         }
@@ -391,118 +410,84 @@ public class Inventario extends JPanel {
     // ===================== Solicitudes =====================
 
     private JComponent tabSolicitudes() {
-        JPanel col = UI.columna();
-        if (esTecnico && Permisos.puede("inventario", 'S')) {
-            col.add(formSolicitud());
-            col.add(javax.swing.Box.createVerticalStrut(16));
-        }
         fEstadoSol = UI.comboCatalogo(Catalogos.ESTADOS_SOLICITUD, "Todas");
         fEstadoSol.addActionListener(e -> cargarSolicitudes());
-        mSol = esTecnico
-                ? UI.modelo("N.º", "Fecha", "Ticket", "Equipo", "Repuesto", "Cant.", "Existencia", "Estado", "Resolvió", "Observación")
-                : UI.modelo("N.º", "Fecha", "Ticket", "Equipo", "Repuesto", "Cant.", "Solicitó", "Existencia", "Estado", "Resolvió", "Observación");
+        mSol = UI.modelo("N.º", "Fecha", "Ticket", "Repuesto", "Cant.", "Exist.", "Solicitó", "Estado", "Acciones");
         tSol = UI.tabla(mSol);
-        UI.anchos(tSol, esTecnico ? new int[]{45, 125, 70, 160, 200, 45, 70, 100, 130, 180}
-                : new int[]{45, 125, 70, 160, 200, 45, 130, 70, 100, 130, 180});
-        UI.Formulario filtros = new UI.Formulario(3);
-        filtros.agregar("Estado", fEstadoSol);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
-        JPanel arriba = new JPanel(new BorderLayout(0, 8));
-        arriba.setOpaque(false);
-        arriba.add(filtros, BorderLayout.NORTH);
-        arriba.add(UI.cabecera(esTecnico ? "Mis solicitudes" : "Solicitudes", UI.buscador(tSol)), BorderLayout.CENTER);
-        c.add(arriba, BorderLayout.NORTH);
-        c.add(UI.scrollTabla(tSol, 360), BorderLayout.CENTER);
-        c.add(UI.fila(
-                esAdmin && Permisos.puede("inventario", 'E') ? UI.boton("Autorizar", Icono.Tipo.GUARDAR, UI.EXITO, () -> resolver(true)) : null,
-                esAdmin && Permisos.puede("inventario", 'E') ? UI.boton("Rechazar", Icono.Tipo.ELIMINAR, UI.PELIGRO, () -> resolver(false)) : null,
-                Permisos.puede("tickets") ? UI.boton("Abrir ticket", Icono.Tipo.TICKETS, UI.SECUNDARIO, this::abrirTicket) : null),
-                BorderLayout.SOUTH);
-        col.add(UI.seccion(null, c));
-        return col;
-    }
-
-    private JComponent formSolicitud() {
-        JComboBox<ItemCombo> ticket = UI.combo();
-        JComboBox<ItemCombo> rep = UI.combo();
-        ticket.addItem(new ItemCombo("", "Seleccione el ticket..."));
-        rep.addItem(new ItemCombo("", "Seleccione el repuesto..."));
-        try {
-            for (ItemCombo i : dao.ticketsParaSolicitar(Sesion.getId())) {
-                ticket.addItem(i);
-            }
-            for (ItemCombo i : dao.repuestosActivos()) {
-                rep.addItem(i);
-            }
-        } catch (Exception ex) {
-            UI.error(this, ex);
+        UI.anchos(tSol, 45, 100, 75, 240, 50, 55, 150, 125);
+        JPanel buscador = UI.buscador(tSol);
+        Tablas.enlaceTicket(tSol, 2, id -> Shell.abrirTicket(id, "Solicitudes"));
+        Tablas.acciones(tSol, 8, this::accionSolicitud);
+        Tablas.anchoAcciones(tSol, 8, esAdmin ? 230 : 70);
+        if (esTecnico) {
+            tSol.removeColumn(tSol.getColumnModel().getColumn(tSol.convertColumnIndexToView(6)));   // el técnico solo ve las suyas
         }
-        JTextField cant = UI.campo();
-        cant.setText("1");
-        JTextField motivo = UI.campo();
-        UI.Formulario f = new UI.Formulario(3);
-        f.agregar("Ticket (en diagnóstico o reparación) *", ticket, 3).agregar("Repuesto *", rep, 2).agregar("Cantidad *", cant)
-                .agregar("Motivo (opcional)", motivo, 3);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
-        c.add(f, BorderLayout.CENTER);
-        c.add(UI.fila(UI.boton("Enviar solicitud", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
-            try {
-                UI.info(this, dao.solicitar(Sesion.getId(), UI.valorEntero(ticket), UI.valorEntero(rep), cant.getText(), motivo.getText()));
-                cant.setText("1");
-                motivo.setText("");
-                cargarSolicitudes();
-            } catch (Exception ex) {
-                UI.error(this, ex);
-            }
-        })), BorderLayout.SOUTH);
-        return UI.seccion("Nueva solicitud de repuesto", c);
+        filtroCombinado(tSol, buscador, () -> lblSol.setText(tSol.getRowCount() + " solicitud(es)"));
+        UI.Formulario filtros = new UI.Formulario(3);
+        filtros.agregar("Estado", fEstadoSol).agregar("Buscar", buscador);
+        JPanel pie = new JPanel(new BorderLayout());
+        pie.setOpaque(false);
+        pie.add(lblSol, BorderLayout.WEST);
+        pie.add(UI.ayuda("Clic en el número de ticket para abrirlo · \"Ver\" muestra el equipo, el motivo y la resolución."), BorderLayout.CENTER);
+        return UI.listado(filtros, UI.scrollTabla(tSol, 300), pie);
     }
 
     private void cargarSolicitudes() {
         mSol.setRowCount(0);
         int pend = 0;
         try {
-            for (Fila s : dao.solicitudes(esTecnico ? Sesion.getId() : 0, UI.valor(fEstadoSol))) {
-                if ("PENDIENTE".equals(s.str("estado"))) {
+            solicitudes = dao.solicitudes(esTecnico ? Sesion.getId() : 0, UI.valor(fEstadoSol));
+            boolean resuelve = esAdmin && Permisos.puede("inventario", 'E');
+            for (Fila s : solicitudes) {
+                boolean pendiente = "PENDIENTE".equals(s.str("estado"));
+                if (pendiente) {
                     pend++;
                 }
-                String obs = s.texto("observacion_resolucion", s.texto("motivo", "—"));
-                String estado = Catalogos.texto(Catalogos.ESTADOS_SOLICITUD, s.str("estado"));
-                if (esTecnico) {
-                    mSol.addRow(new Object[]{s.entero("id_solicitud"), UI.fechaHora(s.fecha("fecha_solicitud")),
-                        "#" + UI.num(s.entero("id_ticket")), s.str("marca") + " " + s.str("modelo"),
-                        s.str("codigo") + " — " + s.str("repuesto"), s.entero("cantidad"), s.entero("existencia"),
-                        estado, s.texto("autorizador", "—"), obs});
-                } else {
-                    mSol.addRow(new Object[]{s.entero("id_solicitud"), UI.fechaHora(s.fecha("fecha_solicitud")),
-                        "#" + UI.num(s.entero("id_ticket")), s.str("marca") + " " + s.str("modelo"),
-                        s.str("codigo") + " — " + s.str("repuesto"), s.entero("cantidad"), s.str("solicitante"),
-                        s.entero("existencia"), estado, s.texto("autorizador", "—"), obs});
-                }
+                mSol.addRow(new Object[]{s.entero("id_solicitud"), UI.fecha(s.fecha("fecha_solicitud")),
+                    "#" + UI.num(s.entero("id_ticket")), s.str("codigo") + " — " + s.str("repuesto"), s.entero("cantidad"),
+                    s.entero("existencia"), s.str("solicitante"), Catalogos.texto(Catalogos.ESTADOS_SOLICITUD, s.str("estado")),
+                    Tablas.unir("Ver", resuelve && pendiente ? "Autorizar" : null, resuelve && pendiente ? "Rechazar" : null)});
             }
+            lblSol.setText(tSol.getRowCount() + " solicitud(es)   ");
             if (UI.valor(fEstadoSol).isEmpty()) {
-                pestanas.rotular(P_SOL, pend > 0 && !esTecnico ? P_SOL + " (" + pend + " pendientes)" : P_SOL);
+                secciones.rotular(S_SOL, pend > 0 && !esTecnico ? S_SOL + " (" + pend + " pendientes)" : S_SOL);
             }
         } catch (Exception ex) {
             UI.error(this, ex);
         }
     }
 
-    private void resolver(boolean autorizar) {
-        Object v = UI.seleccionado(tSol, 0);
-        if (v == null) {
-            UI.aviso(this, "Seleccione una solicitud de la tabla.");
+    private void accionSolicitud(int fila, String accion) {
+        int id = (Integer) mSol.getValueAt(fila, 0);
+        Fila s = solicitudes.stream().filter(x -> x.entero("id_solicitud") == id).findFirst().orElse(null);
+        if (s == null) {
             return;
         }
-        String obs = JOptionPane.showInputDialog(this, autorizar ? "Observación (opcional):" : "Motivo del rechazo (obligatorio):",
-                autorizar ? "Autorizar solicitud #" + v : "Rechazar solicitud #" + v, JOptionPane.QUESTION_MESSAGE);
+        if ("Ver".equals(accion)) {
+            JPanel p = UI.datos(2, "Ticket", "#" + UI.num(s.entero("id_ticket")) + " · " + s.str("cliente"),
+                    "Equipo", s.str("marca") + " " + s.str("modelo"),
+                    "Repuesto", s.str("codigo") + " — " + s.str("repuesto"), "Cantidad", String.valueOf(s.entero("cantidad")),
+                    "Solicitó", s.str("solicitante") + " · " + UI.fechaHora(s.fecha("fecha_solicitud")),
+                    "Motivo", s.str("motivo"),
+                    "Estado", Catalogos.texto(Catalogos.ESTADOS_SOLICITUD, s.str("estado")),
+                    "Resolvió", s.esNulo("autorizador") ? "—" : s.str("autorizador") + " · " + UI.fechaHora(s.fecha("fecha_resolucion")),
+                    "Observación de la resolución", s.str("observacion_resolucion"), "Existencia actual", String.valueOf(s.entero("existencia")));
+            p.setPreferredSize(new java.awt.Dimension(620 + 10 * Util.Letra.EXTRA, p.getPreferredSize().height + 30));
+            Dialogo.contenido(this, "Solicitud N.º " + id, p);
+            return;
+        }
+        resolver(id, "Autorizar".equals(accion), s);
+    }
+
+    private void resolver(int id, boolean autorizar, Fila s) {
+        String detalle = s.str("codigo") + " — " + s.str("repuesto") + " × " + s.entero("cantidad") + " para el ticket #" + UI.num(s.entero("id_ticket"));
+        String obs = Dialogo.pedirTexto(this, autorizar ? "Autorizar solicitud N.º " + id : "Rechazar solicitud N.º " + id,
+                detalle + (autorizar ? "\nObservación (opcional):" : "\nEscriba el motivo del rechazo:"), !autorizar, 250);
         if (obs == null) {
             return;
         }
         try {
-            UI.info(this, dao.resolver(Sesion.getId(), (Integer) v, autorizar, obs, null));
+            UI.info(this, dao.resolver(Sesion.getId(), id, autorizar, obs, null));
             cargarSolicitudes();
             cargarRepuestos();
             recargarCombos();
@@ -514,12 +499,45 @@ public class Inventario extends JPanel {
         }
     }
 
-    private void abrirTicket() {
-        Object v = UI.seleccionado(tSol, 2);
-        if (v == null) {
-            UI.aviso(this, "Seleccione una solicitud de la tabla.");
-            return;
+    private JComponent formSolicitud() {
+        cmbTicketSol = UI.combo();
+        cmbRepSol = UI.combo();
+        cmbTicketSol.addItem(new ItemCombo("", "Seleccione el ticket..."));
+        try {
+            for (ItemCombo i : dao.ticketsParaSolicitar(Sesion.getId())) {
+                cmbTicketSol.addItem(i);
+            }
+        } catch (Exception ex) {
+            UI.error(this, ex);
         }
-        Shell.abrirTicket(Integer.parseInt(v.toString().replace("#", "")), "Solicitudes");
+        recargarCombos();
+        JTextField cant = Entrada.entero(UI.campo(), 4);
+        cant.setText("1");
+        JTextField motivo = Entrada.largo(UI.campo(), 250);
+        Cambios cambios = Cambios.vigilar(cmbTicketSol, cmbRepSol, cant, motivo);
+        UI.Formulario f = new UI.Formulario(3);
+        f.agregar("Ticket (en diagnóstico o reparación) *", cmbTicketSol, 3).agregar("Repuesto *", cmbRepSol, 2).agregar("Cantidad *", cant)
+                .agregar("Motivo (opcional)", motivo, 3);
+        JPanel c = new JPanel(new BorderLayout(0, 12));
+        c.setOpaque(false);
+        c.add(f, BorderLayout.CENTER);
+        c.add(UI.fila(UI.boton("Enviar solicitud", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            if (!new Validador().eleccion(cmbTicketSol, "Seleccione el ticket.").eleccion(cmbRepSol, "Seleccione el repuesto.")
+                    .entero(cant, "La cantidad", 1, 9999, true).ok(this)) {
+                return;
+            }
+            try {
+                UI.info(this, dao.solicitar(Sesion.getId(), UI.valorEntero(cmbTicketSol), UI.valorEntero(cmbRepSol), cant.getText(), motivo.getText()));
+                cant.setText("1");
+                motivo.setText("");
+                cmbRepSol.setSelectedIndex(0);
+                cambios.marcarGuardado();
+                cargarSolicitudes();
+                secciones.mostrar(S_SOL);
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
+        })), BorderLayout.SOUTH);
+        return UI.seccion("Nueva solicitud de repuesto", c);
     }
 }

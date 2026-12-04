@@ -1,17 +1,15 @@
 package Vista;
 
 import Modelo.Catalogos;
-import Modelo.UsuarioDAO;
 import Util.Permisos;
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 
 /**
- * Mi perfil: datos de la sesión, lo que el rol puede hacer y cambio de la propia contraseña.
+ * Mi perfil: datos de la sesión y lo que el rol puede hacer (solo consulta).
  */
 public class Perfil extends JPanel {
 
@@ -32,7 +30,7 @@ public class Perfil extends JPanel {
         }
         dos.add(UI.seccion("Lo que puede hacer su rol", lista));
         UI.apilar(pagina, dos, 18);
-        UI.apilar(pagina, cambioClave(), 0);
+        UI.apilar(pagina, UI.nota("Para cambiar su contraseña o sus datos, solicítelo al administrador del sistema.", UI.AZUL_ELECTRICO), 0);
         add(UI.conScroll(pagina), BorderLayout.CENTER);
     }
 
@@ -62,41 +60,5 @@ public class Perfil extends JPanel {
         } else if (Permisos.puede(modulo)) {
             l.add("Consultar " + nombre);
         }
-    }
-
-    private JPanel cambioClave() {
-        JPasswordField actual = clave(), nueva = clave(), repetir = clave();
-        UI.Formulario f = new UI.Formulario(3);
-        f.agregar("Contraseña actual", actual).agregar("Nueva contraseña", nueva).agregar("Repetir la nueva", repetir);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
-        c.add(UI.ayuda("La nueva contraseña debe tener al menos 8 caracteres, con letras y números."), BorderLayout.NORTH);
-        c.add(f, BorderLayout.CENTER);
-        c.add(UI.fila(UI.boton("Cambiar contraseña", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
-            String n = new String(nueva.getPassword());
-            if (!n.equals(new String(repetir.getPassword()))) {
-                UI.aviso(this, "La nueva contraseña y su repetición no coinciden.");
-                return;
-            }
-            try {
-                new UsuarioDAO().cambiarMiClave(Sesion.getId(), new String(actual.getPassword()), n);
-                UI.info(this, "Contraseña cambiada correctamente.");
-                actual.setText("");
-                nueva.setText("");
-                repetir.setText("");
-            } catch (Exception ex) {
-                UI.error(this, ex);
-            }
-        })), BorderLayout.SOUTH);
-        return UI.seccion("Cambiar mi contraseña", c);
-    }
-
-    private static JPasswordField clave() {
-        JPasswordField p = new JPasswordField();
-        javax.swing.JTextField ref = UI.campo();
-        p.setFont(ref.getFont());
-        p.setPreferredSize(ref.getPreferredSize());
-        p.setBorder(ref.getBorder());
-        return p;
     }
 }

@@ -946,3 +946,26 @@ SELECT f.id_factura, r.nombre, u.cantidad, u.costo_unitario, u.cantidad * u.cost
 FROM facturas f
 JOIN repuestos_reparacion u ON u.id_ticket = f.id_ticket
 JOIN repuestos r ON r.id_repuesto = u.id_repuesto;
+
+-- ============================================================
+-- Formatos de Honduras en los datos de prueba
+--   Teléfono:  (+504) 9999-9999
+--   Identidad: 0801-1990-01234   ·   RTN: 0801-1999-123456
+-- ============================================================
+UPDATE clientes
+SET telefono = CONCAT('(+504) ', SUBSTRING(RIGHT(REGEXP_REPLACE(telefono, '[^0-9]', ''), 8), 1, 4), '-',
+                      SUBSTRING(RIGHT(REGEXP_REPLACE(telefono, '[^0-9]', ''), 8), 5, 4));
+
+UPDATE usuarios
+SET telefono = CONCAT('(+504) ', SUBSTRING(RIGHT(REGEXP_REPLACE(telefono, '[^0-9]', ''), 8), 1, 4), '-',
+                      SUBSTRING(RIGHT(REGEXP_REPLACE(telefono, '[^0-9]', ''), 8), 5, 4))
+WHERE telefono IS NOT NULL;
+
+UPDATE clientes
+SET identificacion = CONCAT(SUBSTRING(identificacion, 1, 4), '-', SUBSTRING(identificacion, 5, 4), '-', SUBSTRING(identificacion, 9))
+WHERE identificacion REGEXP '^[0-9]{13,14}$';
+
+UPDATE facturas
+SET cliente_identificacion = CONCAT(SUBSTRING(cliente_identificacion, 1, 4), '-', SUBSTRING(cliente_identificacion, 5, 4), '-',
+                                    SUBSTRING(cliente_identificacion, 9))
+WHERE cliente_identificacion REGEXP '^[0-9]{13,14}$';

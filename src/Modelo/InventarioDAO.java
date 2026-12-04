@@ -57,7 +57,8 @@ public class InventarioDAO {
 
     private void validarRepuesto(String nombre, String costo, String minimo, String inicial, boolean crear) throws ReglaNegocio {
         StringBuilder err = new StringBuilder();
-        if (nombre.isEmpty() || nombre.length() > 100) err.append("• El nombre es obligatorio (máximo 100 caracteres).\n");
+        if (nombre.length() > 100 || !nombre.matches(Util.Formatos.RE_TEXTO_GENERAL) || !Util.Formatos.textoRazonable(nombre, 3))
+            err.append("• El nombre es obligatorio (al menos 3 letras, sin repetir la misma tecla; máximo 100 caracteres).\n");
         if (!costo.matches(TicketDAO.RE_MONTO) || new BigDecimal(costo).signum() <= 0)
             err.append("• El costo de referencia debe ser un monto mayor que 0 (ej. 850.00, con punto decimal).\n");
         if (!minimo.matches(RE_ENTERO)) err.append("• El stock mínimo debe ser un número entero de 1 o más.\n");

@@ -57,9 +57,11 @@ public class EquipoDAO {
         StringBuilder err = new StringBuilder();
         if (crear && e.idCliente <= 0) err.append("• Debe seleccionar el cliente dueño del equipo.\n");
         if (!Catalogos.TIPOS_EQUIPO.containsKey(e.tipo)) err.append("• Seleccione un tipo de equipo válido.\n");
-        if (e.marca == null || e.marca.isEmpty() || e.marca.length() > 60) err.append("• La marca es obligatoria (máximo 60 caracteres).\n");
-        if (e.modelo == null || e.modelo.isEmpty() || e.modelo.length() > 80) err.append("• El modelo es obligatorio (máximo 80 caracteres).\n");
-        if (e.serie != null && e.serie.length() > 80) err.append("• El número de serie no puede pasar de 80 caracteres.\n");
+        if (e.marca == null || e.marca.length() > 60 || !e.marca.matches(Util.Formatos.RE_TEXTO_GENERAL)
+                || !Util.Formatos.textoRazonable(e.marca, 2)) err.append("• La marca es obligatoria (al menos 2 letras, máximo 60 caracteres).\n");
+        if (e.modelo == null || e.modelo.isEmpty() || e.modelo.length() > 80 || !e.modelo.matches(Util.Formatos.RE_TEXTO_GENERAL))
+            err.append("• El modelo es obligatorio (máximo 80 caracteres).\n");
+        if (e.serie == null || !e.serie.matches("[A-Z0-9-]{3,40}")) err.append("• El número de serie es obligatorio (3 a 40 letras mayúsculas, números o guiones).\n");
         if (err.length() > 0) {
             throw new ReglaNegocio(err.toString().trim());
         }
@@ -98,6 +100,9 @@ public class EquipoDAO {
 
     /** "Dar de baja" = marcar inactivo. No se borra, porque puede tener tickets asociados. */
     public void cambiarEstado(int id, boolean activo) throws Exception {
+        if (!Util.Permisos.puede("equipos", 'D')) {
+            throw new ReglaNegocio("Su rol no puede activar ni desactivar equipos.");
+        }
         if (!activo) {
             reglaDesactivar(id);
         }

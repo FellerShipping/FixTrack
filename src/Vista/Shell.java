@@ -95,7 +95,7 @@ public class Shell extends JPanel {
         BotonNav salir = new BotonNav("Cerrar sesión", Icono.Tipo.SALIR);
         salir.setColorTexto(ROJO_SUAVE);
         salir.addActionListener(e -> {
-            if (UI.confirmar(this, "¿Desea cerrar la sesión?")) {
+            if (Cambios.puedeSalir(areaContenido) && UI.confirmar(this, "¿Desea cerrar la sesión?")) {
                 Sesion.cerrar();
                 actual = null;
                 cambiarEscena.cambiarEscena(new Login(cambiarEscena));
@@ -144,6 +144,14 @@ public class Shell extends JPanel {
         }
         BotonNav b = actual.modulos.get("tickets");
         actual.navegar(b, () -> new TicketDetalle(idTicket, pestana));
+    }
+
+    /** Abre Inventario en una sección (y marca "Inventario" en el menú). */
+    public static void abrirInventario(String seccion) {
+        if (actual == null || !actual.modulos.containsKey("inventario")) {
+            return;
+        }
+        actual.navegar(actual.modulos.get("inventario"), () -> new Inventario(seccion));
     }
 
     private void mostrarEnContenido(JPanel p) {
@@ -210,6 +218,9 @@ public class Shell extends JPanel {
     }
 
     private void navegar(BotonNav boton, Supplier<JPanel> fabrica) {
+        if (!Cambios.puedeSalir(areaContenido)) {
+            return;   // hay datos sin guardar y el usuario decidió quedarse
+        }
         if (botonActivo != null) {
             botonActivo.setActivo(false);
         }

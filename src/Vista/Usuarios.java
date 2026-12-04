@@ -6,11 +6,10 @@ import Modelo.ItemCombo;
 import Modelo.UsuarioDAO;
 import Util.Permisos;
 import java.awt.BorderLayout;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.util.List;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTable;
@@ -20,305 +19,294 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableRowSorter;
 
 /**
- * Usuarios del sistema: listado, registro, edición, activación y restablecimiento de contraseña.
- * Reglas: debe quedar al menos un administrador activo; un técnico con tickets abiertos no se desactiva
- * ni cambia de rol; nadie cambia su propio rol ni su propio estado.
+ * Usuarios del sistema (solo el administrador los gestiona).
+ * Acciones en cada fila. Nadie puede desactivarse a sí mismo ni dejar el sistema sin administrador activo.
+ * Registrar y editar van por separado: editar abre una ventana y no reemplaza el formulario de alta.
  */
 public class Usuarios extends JPanel {
 
-    private static final String P_LISTA = "Listado de usuarios", P_FORM = "Registrar usuario";
+    private static final String S_LISTA = "Listado de usuarios", S_NUEVO = "Nuevo usuario";
 
     private final UsuarioDAO dao = new UsuarioDAO();
-    private final UI.Pestanas pestanas = new UI.Pestanas();
-    private final DefaultTableModel modelo = UI.modelo("ID", "Nombre", "Usuario", "Correo", "Teléfono", "Rol", "Estado");
+    private final Secciones secciones = new Secciones();
+    private final DefaultTableModel modelo = UI.modelo("ID", "Nombre", "Usuario", "Correo", "Teléfono", "Rol", "Estado", "Acciones");
     private final JTable tabla = UI.tabla(modelo);
+    private final JLabel lblTotal = UI.etiqueta(" ", 14, false, UI.GRIS_MEDIO);
     private JComboBox<ItemCombo> fRol, fEstado;
-
-    // Formulario
-    private int editando = 0;
-    private JLabel lblTitulo;
-    private JTextField txtNombre, txtIdentidad, txtTelefono, txtCorreo, txtUsuario;
-    private JPasswordField txtClave;
-    private JPanel celdaClave;
-    private JComboBox<ItemCombo> cmbRol, cmbEstado;
+    private FormUsuario formNuevo;
 
     public Usuarios() {
         setLayout(new BorderLayout());
         setBackground(UI.GRIS_CLARO);
-        JPanel pagina = UI.pagina();
-        UI.apilar(pagina, UI.encabezado(Icono.Tipo.USUARIOS, "Usuarios",
-                Permisos.puede("usuarios", 'C') ? "Personal con acceso al sistema y su rol" : "Consulta del personal con acceso"), 22);
-        pestanas.agregar(P_LISTA, Icono.Tipo.USUARIOS, listado());
-        if (Permisos.puede("usuarios", 'C') || Permisos.puede("usuarios", 'E')) {
-            pestanas.agregar(P_FORM, Icono.Tipo.NUEVO, formulario());
+        boolean crea = Permisos.puede("usuarios", 'C');
+        secciones.agregar(S_LISTA, Icono.Tipo.USUARIOS, listado());
+        if (crea) {
+            secciones.agregarDesplazable(S_NUEVO, Icono.Tipo.NUEVO, nuevo());
+            secciones.agregarADerecha(UI.boton("Nuevo usuario", Icono.Tipo.NUEVO, UI.PRINCIPAL, () -> secciones.mostrar(S_NUEVO)));
         }
-        UI.apilar(pagina, pestanas, 0);
-        add(UI.conScroll(pagina), BorderLayout.CENTER);
+        add(UI.pantalla(UI.encabezado(Icono.Tipo.USUARIOS, "Usuarios",
+                crea ? "Personal con acceso al sistema y su rol" : "Consulta del personal (solo lectura)"), secciones),
+                BorderLayout.CENTER);
         cargar();
     }
 
     // ===================== Listado =====================
 
-    private JPanel listado() {
+    private JComponent listado() {
         tabla.removeColumn(tabla.getColumnModel().getColumn(0));
-        UI.anchos(tabla, 190, 110, 210, 130, 120, 90);
-        tabla.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    ver();
-                }
-            }
-        });
+        UI.anchos(tabla, 190, 110, 210, 150, 110, 80);
+        JPanel buscador = UI.buscador(tabla);
         fRol = UI.comboCatalogo(Catalogos.ROLES, "Todos los roles");
         fEstado = UI.combo();
         fEstado.addItem(new ItemCombo("", "Activos e inactivos"));
         fEstado.addItem(new ItemCombo("Activo", "Solo activos"));
         fEstado.addItem(new ItemCombo("Inactivo", "Solo inactivos"));
-        JPanel buscador = UI.buscador(tabla);
         @SuppressWarnings("unchecked")
         TableRowSorter<javax.swing.table.TableModel> sorter = (TableRowSorter<javax.swing.table.TableModel>) tabla.getRowSorter();
-        JTextField txtBuscar = (JTextField) buscador.getComponent(1);
+        JTextField txt = (JTextField) buscador.getComponent(1);
         Runnable filtrar = () -> {
             java.util.List<RowFilter<Object, Object>> fs = new java.util.ArrayList<>();
-            String rol = fRol.getSelectedIndex() > 0 ? fRol.getSelectedItem().toString() : "";
-            if (!rol.isEmpty()) fs.add(RowFilter.regexFilter("^" + java.util.regex.Pattern.quote(rol) + "$", 5));
+            if (fRol.getSelectedIndex() > 0) fs.add(RowFilter.regexFilter("^" + java.util.regex.Pattern.quote(fRol.getSelectedItem().toString()) + "$", 5));
             if (!UI.valor(fEstado).isEmpty()) fs.add(RowFilter.regexFilter("^" + UI.valor(fEstado) + "$", 6));
-            String s = txtBuscar.getText().trim();
-            if (!s.isEmpty()) fs.add(RowFilter.regexFilter("(?i)" + java.util.regex.Pattern.quote(s)));
+            String s = txt.getText().trim();
+            if (!s.isEmpty()) fs.add(RowFilter.regexFilter("(?i)" + java.util.regex.Pattern.quote(s), 1, 2, 3, 4, 5));
             sorter.setRowFilter(fs.isEmpty() ? null : RowFilter.andFilter(fs));
+            lblTotal.setText(tabla.getRowCount() + " usuario(s)");
         };
         fRol.addActionListener(e -> filtrar.run());
         fEstado.addActionListener(e -> filtrar.run());
-        txtBuscar.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+        txt.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { filtrar.run(); }
             @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { filtrar.run(); }
-            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { filtrar.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { }
         });
-
+        Tablas.acciones(tabla, 7, this::accion);
+        Tablas.anchoAcciones(tabla, 7, Permisos.puede("usuarios", 'E') ? 330 : 80);
         UI.Formulario filtros = new UI.Formulario(3);
-        filtros.agregar("Rol", fRol).agregar("Estado", fEstado);
-        JPanel c = new JPanel(new BorderLayout(0, 12));
-        c.setOpaque(false);
-        JPanel arriba = new JPanel(new BorderLayout(0, 8));
-        arriba.setOpaque(false);
-        arriba.add(filtros, BorderLayout.NORTH);
-        arriba.add(UI.cabecera("Usuarios", buscador), BorderLayout.CENTER);
-        c.add(arriba, BorderLayout.NORTH);
-        c.add(UI.scrollTabla(tabla, 380), BorderLayout.CENTER);
-        c.add(UI.fila(
-                UI.boton("Ver detalle", Icono.Tipo.VER, UI.SECUNDARIO, this::ver),
-                Permisos.puede("usuarios", 'E') ? UI.boton("Editar", Icono.Tipo.EDITAR, UI.PRINCIPAL, this::editar) : null,
-                Permisos.puede("usuarios", 'D') ? UI.boton("Activar / desactivar", Icono.Tipo.ACTIVAR, UI.PELIGRO, this::cambiarEstado) : null,
-                Permisos.puede("usuarios", 'E') ? UI.boton("Restablecer contraseña", Icono.Tipo.EDITAR, UI.SECUNDARIO, this::restablecer) : null),
-                BorderLayout.SOUTH);
-        if (!Permisos.puede("usuarios", 'E')) {
-            JPanel col = UI.columna();
-            col.add(UI.nota("Modo consulta: su rol puede ver los usuarios, no modificarlos.", UI.AZUL_ELECTRICO));
-            col.add(javax.swing.Box.createVerticalStrut(14));
-            col.add(UI.seccion(null, c));
-            return col;
-        }
-        return UI.seccion(null, c);
+        filtros.agregar("Rol", fRol).agregar("Estado", fEstado).agregar("Buscar", buscador);
+        return UI.listado(filtros, UI.scrollTabla(tabla, 300), lblTotal);
     }
 
     private void cargar() {
         modelo.setRowCount(0);
+        boolean edita = Permisos.puede("usuarios", 'E'), desactiva = Permisos.puede("usuarios", 'D');
         try {
-            for (Fila u : dao.listar()) {
-                modelo.addRow(new Object[]{u.entero("id_usuario"), u.str("nombre"), u.str("usuario"), u.str("correo"),
-                    u.texto("telefono", "—"), Catalogos.texto(Catalogos.ROLES, u.str("rol")),
-                    "ACTIVO".equals(u.str("estado")) ? "Activo" : "Inactivo"});
+            List<Fila> lista = dao.listar();
+            long adminsActivos = lista.stream().filter(u -> "ADMINISTRADOR".equals(u.str("rol")) && "ACTIVO".equals(u.str("estado"))).count();
+            for (Fila u : lista) {
+                int id = u.entero("id_usuario");
+                boolean activo = "ACTIVO".equals(u.str("estado"));
+                boolean propio = id == Sesion.getId();
+                boolean ultimoAdmin = activo && "ADMINISTRADOR".equals(u.str("rol")) && adminsActivos <= 1;
+                // Nadie se desactiva a sí mismo y no se puede desactivar al último administrador
+                String estadoAccion = !desactiva ? null : (activo ? (propio || ultimoAdmin ? null : "Desactivar") : "Activar");
+                modelo.addRow(new Object[]{id, u.str("nombre"), u.str("usuario"), u.str("correo"), u.texto("telefono", "—"),
+                    Catalogos.texto(Catalogos.ROLES, u.str("rol")), activo ? "Activo" : "Inactivo",
+                    Tablas.unir("Ver", edita ? "Editar" : null, edita ? "Contraseña" : null, estadoAccion)});
+            }
+            lblTotal.setText(tabla.getRowCount() + " usuario(s)");
+        } catch (Exception ex) {
+            UI.error(this, ex);
+        }
+    }
+
+    private void accion(int fila, String accion) {
+        int id = (Integer) modelo.getValueAt(fila, 0);
+        String quien = modelo.getValueAt(fila, 1) + " (" + modelo.getValueAt(fila, 2) + ")";
+        try {
+            switch (accion) {
+                case "Ver":
+                    ver(id);
+                    break;
+                case "Editar":
+                    editar(id);
+                    break;
+                case "Contraseña":
+                    restablecer(id, quien);
+                    break;
+                default:
+                    boolean activar = "Activar".equals(accion);
+                    if (activar ? UI.confirmar(this, "¿Activar la cuenta de " + quien + "?")
+                            : Dialogo.confirmarPeligro(this, "Desactivar cuenta", quien + " ya no podrá iniciar sesión.", "Desactivar")) {
+                        dao.cambiarEstado(id, activar, Sesion.getId());
+                        UI.info(this, activar ? "Cuenta activada." : "Cuenta desactivada.");
+                        cargar();
+                    }
             }
         } catch (Exception ex) {
             UI.error(this, ex);
         }
     }
 
-    private int seleccionado() {
-        Object v = UI.seleccionado(tabla, 0);
-        if (v == null) {
-            UI.aviso(this, "Seleccione un usuario de la tabla primero.");
-            return -1;
-        }
-        return (Integer) v;
+    private void ver(int id) throws Exception {
+        Fila u = dao.cargar(id);
+        JPanel p = UI.datos(2, "Nombre", u.str("nombre"), "Usuario", u.str("usuario"),
+                "Correo", u.str("correo"), "Teléfono", u.str("telefono"),
+                "Identidad", u.str("identidad"), "Rol", Catalogos.texto(Catalogos.ROLES, u.str("rol")),
+                "Estado", "ACTIVO".equals(u.str("estado")) ? "Activo" : "Inactivo",
+                "Creado", UI.fechaHora(u.fecha("fecha_creacion")));
+        p.setPreferredSize(new java.awt.Dimension(560 + 10 * Util.Letra.EXTRA, p.getPreferredSize().height + 20));
+        Dialogo.contenido(this, "Usuario " + u.str("usuario"), p);
     }
 
-    private void ver() {
-        int id = seleccionado();
-        if (id < 0) {
-            return;
-        }
-        try {
-            Fila u = dao.cargar(id);
-            JPanel p = UI.datos(2, "Nombre", u.str("nombre"), "Usuario", u.str("usuario"),
-                    "Correo", u.str("correo"), "Teléfono", u.str("telefono"),
-                    "Identidad", u.str("identidad"), "Rol", Catalogos.texto(Catalogos.ROLES, u.str("rol")),
-                    "Estado", "ACTIVO".equals(u.str("estado")) ? "Activo" : "Inactivo",
-                    "Creado", UI.fechaHora(u.fecha("fecha_creacion")));
-            p.setPreferredSize(new java.awt.Dimension(560 + 10 * Util.Letra.EXTRA, p.getPreferredSize().height + 20));
-            JOptionPane.showMessageDialog(this, p, "Usuario " + u.str("usuario"), JOptionPane.PLAIN_MESSAGE);
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
-    }
-
-    private void cambiarEstado() {
-        int id = seleccionado();
-        if (id < 0) {
-            return;
-        }
-        int fila = tabla.convertRowIndexToModel(tabla.getSelectedRow());
-        boolean activo = "Activo".equals(modelo.getValueAt(fila, 6));
-        if (!UI.confirmar(this, (activo ? "¿Desactivar la cuenta de " : "¿Activar la cuenta de ") + modelo.getValueAt(fila, 1) + "?")) {
-            return;
-        }
-        try {
-            dao.cambiarEstado(id, !activo, Sesion.getId());
-            UI.info(this, activo ? "Cuenta desactivada." : "Cuenta activada.");
-            cargar();
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
-    }
-
-    private void restablecer() {
-        int id = seleccionado();
-        if (id < 0) {
-            return;
-        }
-        int fila = tabla.convertRowIndexToModel(tabla.getSelectedRow());
-        String quien = modelo.getValueAt(fila, 1) + " (" + modelo.getValueAt(fila, 2) + ")";
+    private void restablecer(int id, String quien) throws Exception {
         if (!UI.confirmar(this, "¿Restablecer la contraseña de " + quien + "?\nSe generará una contraseña temporal.")) {
             return;
         }
-        try {
-            String tmp = dao.restablecerClave(id);
-            JTextField campo = UI.campo(260);
-            campo.setText(tmp);
-            campo.setEditable(false);
-            JPanel p = new JPanel(new BorderLayout(0, 10));
-            p.add(UI.etiqueta("<html>Contraseña temporal de " + quien + ".<br>Anótela y entréguela al empleado; no se volverá a mostrar.</html>",
-                    15, false, UI.GRIS_OSCURO), BorderLayout.NORTH);
-            p.add(campo, BorderLayout.CENTER);
-            JOptionPane.showMessageDialog(this, p, "Contraseña restablecida", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
+        String tmp = dao.restablecerClave(id);
+        JTextField campo = UI.campo(260);
+        campo.setText(tmp);
+        campo.setEditable(false);
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setOpaque(false);
+        p.add(UI.ayuda("Anótela y entréguela al empleado; no se volverá a mostrar."), BorderLayout.NORTH);
+        p.add(campo, BorderLayout.CENTER);
+        Dialogo.contenido(this, "Contraseña temporal de " + quien, p);
     }
 
-    // ===================== Formulario =====================
-
-    private JPanel formulario() {
-        lblTitulo = UI.tituloSeccion("Nuevo usuario");
-        txtNombre = UI.campo();
-        txtIdentidad = UI.campo();
-        txtTelefono = UI.campo();
-        txtCorreo = UI.campo();
-        txtUsuario = UI.campo();
-        txtClave = new JPasswordField();
-        txtClave.setFont(UI.fuente(java.awt.Font.PLAIN, 16));
-        txtClave.setPreferredSize(txtNombre.getPreferredSize());
-        txtClave.setBorder(txtNombre.getBorder());
-        celdaClave = UI.celda("Contraseña inicial * (8+ caracteres, letras y números)", txtClave);
-        cmbRol = UI.combo();
-        try {
-            for (Fila r : dao.roles()) {
-                cmbRol.addItem(new ItemCombo(r.str("id_rol"), Catalogos.texto(Catalogos.ROLES, r.str("nombre"))));
+    private void editar(int id) throws Exception {
+        Fila u = dao.cargar(id);
+        FormUsuario f = new FormUsuario(false);
+        f.cargar(u, id == Sesion.getId());
+        if (Dialogo.formulario(this, "Editar usuario " + u.str("usuario"), f.panel, f.cambios, () -> {
+            Fila v = f.leer(this);
+            if (v == null) {
+                return false;
             }
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
-        cmbEstado = UI.combo();
-        cmbEstado.addItem(new ItemCombo("ACTIVO", "Activo"));
-        cmbEstado.addItem(new ItemCombo("INACTIVO", "Inactivo"));
-
-        UI.Formulario f = new UI.Formulario(3);
-        f.agregar("Nombre completo *", txtNombre, 2).agregar("Número de identidad *", txtIdentidad)
-                .agregar("Correo electrónico *", txtCorreo, 2).agregar("Teléfono *", txtTelefono)
-                .agregar("Nombre de usuario * (minúsculas)", txtUsuario).agregar(null, celdaClave).saltar()
-                .agregar("Rol *", cmbRol).agregar("Estado *", cmbEstado);
-        UI.Tarjeta t = new UI.Tarjeta();
-        t.setLayout(new BorderLayout(0, 14));
-        t.add(lblTitulo, BorderLayout.NORTH);
-        t.add(f, BorderLayout.CENTER);
-        t.add(UI.fila(UI.boton("Guardar usuario", Icono.Tipo.GUARDAR, UI.PRINCIPAL, this::guardar),
-                UI.boton("Limpiar / nuevo", Icono.Tipo.NUEVO, UI.SECUNDARIO, this::limpiar)), BorderLayout.SOUTH);
-        return t;
-    }
-
-    private void editar() {
-        int id = seleccionado();
-        if (id < 0 || txtNombre == null) {
-            return;
-        }
-        try {
-            Fila u = dao.cargar(id);
-            editando = id;
-            lblTitulo.setText("Editar usuario: " + u.str("usuario"));
-            txtNombre.setText(u.str("nombre"));
-            txtIdentidad.setText(u.texto("identidad", ""));
-            txtTelefono.setText(u.texto("telefono", ""));
-            txtCorreo.setText(u.str("correo"));
-            txtUsuario.setText(u.str("usuario"));
-            txtClave.setText("");
-            celdaClave.setVisible(false);
-            UI.seleccionar(cmbRol, u.str("id_rol"));
-            UI.seleccionar(cmbEstado, u.str("estado"));
-            boolean propio = id == Sesion.getId();   // nadie cambia su propio rol ni estado
-            cmbRol.setEnabled(!propio);
-            cmbEstado.setEnabled(!propio);
-            pestanas.rotular(P_FORM, "Editar usuario");
-            pestanas.mostrar(P_FORM);
-        } catch (Exception ex) {
-            UI.error(this, ex);
-        }
-    }
-
-    private void limpiar() {
-        editando = 0;
-        lblTitulo.setText("Nuevo usuario");
-        for (JTextField c : new JTextField[]{txtNombre, txtIdentidad, txtTelefono, txtCorreo, txtUsuario, txtClave}) {
-            c.setText("");
-        }
-        celdaClave.setVisible(true);
-        cmbRol.setEnabled(true);
-        cmbEstado.setEnabled(true);
-        cmbRol.setSelectedIndex(0);
-        cmbEstado.setSelectedIndex(0);
-        pestanas.rotular(P_FORM, P_FORM);
-    }
-
-    private void guardar() {
-        if (!Permisos.puede("usuarios", editando == 0 ? 'C' : 'E')) {
-            UI.aviso(this, "Su rol no tiene permiso para esta acción.");
-            return;
-        }
-        Fila v = new Fila();
-        v.put("nombre", txtNombre.getText().trim());
-        v.put("identidad", txtIdentidad.getText().trim());
-        v.put("telefono", txtTelefono.getText().trim());
-        v.put("correo", txtCorreo.getText().trim());
-        v.put("usuario", txtUsuario.getText().trim());
-        v.put("password", new String(txtClave.getPassword()));
-        v.put("id_rol", UI.valorEntero(cmbRol));
-        v.put("estado", UI.valor(cmbEstado));
-        if (!UI.confirmar(this, "¿Desea guardar los datos del usuario?")) {
-            return;
-        }
-        try {
-            if (editando == 0) {
-                dao.crear(v);
-                UI.info(this, "Usuario registrado correctamente.");
-            } else {
-                dao.editar(editando, v, Sesion.getId());
-                UI.info(this, "Usuario actualizado correctamente.");
+            try {
+                dao.editar(id, v, Sesion.getId());
+                return true;
+            } catch (Exception ex) {
+                UI.error(this, ex);
+                return false;
             }
-            limpiar();
+        })) {
+            UI.info(this, "Usuario actualizado correctamente.");
             cargar();
-            pestanas.mostrar(P_LISTA);
-        } catch (Exception ex) {
-            UI.error(this, ex);
+        }
+    }
+
+    // ===================== Nuevo =====================
+
+    private JComponent nuevo() {
+        formNuevo = new FormUsuario(true);
+        JPanel cont = new JPanel(new BorderLayout(0, 16));
+        cont.setOpaque(false);
+        cont.add(formNuevo.panel, BorderLayout.CENTER);
+        cont.add(UI.fila(UI.boton("Guardar usuario", Icono.Tipo.GUARDAR, UI.PRINCIPAL, () -> {
+            Fila v = formNuevo.leer(this);
+            if (v == null) {
+                return;
+            }
+            try {
+                dao.crear(v);
+                UI.info(this, "Usuario \"" + v.str("usuario") + "\" registrado correctamente.");
+                formNuevo.limpiar();
+                cargar();
+                secciones.mostrar(S_LISTA);
+            } catch (Exception ex) {
+                UI.error(this, ex);
+            }
+        }), UI.boton("Limpiar", Icono.Tipo.NUEVO, UI.SECUNDARIO, () -> {
+            if (!formNuevo.cambios.hayCambios() || UI.confirmar(this, "¿Borrar lo escrito en el formulario?")) {
+                formNuevo.limpiar();
+            }
+        })), BorderLayout.SOUTH);
+        return UI.seccion("Datos del usuario", cont);
+    }
+
+    /** Formulario de usuario. La contraseña solo se pide al crear. */
+    class FormUsuario {
+        final JTextField nombre = Entrada.nombrePersona(UI.campo(), 100);
+        final JTextField identidad = Entrada.identidad(UI.campo(), false);
+        final JTextField telefono = Entrada.telefono(UI.campo());
+        final JTextField correo = Entrada.correo(UI.campo());
+        final JTextField usuario = Entrada.usuario(UI.campo());
+        final JPasswordField clave = new JPasswordField();
+        final JComboBox<ItemCombo> rol = UI.combo();
+        final JComboBox<ItemCombo> estado = UI.combo();
+        final boolean crear;
+        final JPanel panel;
+        final Cambios cambios;
+
+        FormUsuario(boolean crear) {
+            this.crear = crear;
+            JTextField ref = UI.campo();
+            clave.setFont(ref.getFont());
+            clave.setPreferredSize(ref.getPreferredSize());
+            clave.setBorder(ref.getBorder());
+            rol.addItem(new ItemCombo("", "Seleccione el rol..."));
+            try {
+                for (Fila r : dao.roles()) {
+                    rol.addItem(new ItemCombo(r.str("id_rol"), Catalogos.texto(Catalogos.ROLES, r.str("nombre"))));
+                }
+            } catch (Exception ex) {
+                UI.error(null, ex);
+            }
+            estado.addItem(new ItemCombo("ACTIVO", "Activo"));
+            estado.addItem(new ItemCombo("INACTIVO", "Inactivo"));
+            UI.Formulario f = new UI.Formulario(2);
+            f.agregar("Nombre y apellido *", nombre, 2).agregar("Número de identidad * — 0801-1990-01234", identidad)
+                    .agregar("Teléfono * — (+504) 9999-9999", telefono).agregar("Correo electrónico *", correo)
+                    .agregar("Nombre de usuario * (minúsculas)", usuario);
+            if (crear) {
+                f.agregar("Contraseña inicial * (8+ caracteres, letras y números)", clave);
+            }
+            f.saltar().agregar("Rol *", rol).agregar("Estado *", estado);
+            panel = f;
+            cambios = Cambios.vigilar(nombre, identidad, telefono, correo, usuario, clave, rol, estado);
+        }
+
+        void cargar(Fila u, boolean propio) {
+            nombre.setText(u.str("nombre"));
+            identidad.setText(u.texto("identidad", ""));
+            telefono.setText(u.texto("telefono", ""));
+            correo.setText(u.str("correo"));
+            usuario.setText(u.str("usuario"));
+            UI.seleccionar(rol, u.str("id_rol"));
+            UI.seleccionar(estado, u.str("estado"));
+            rol.setEnabled(!propio);      // nadie cambia su propio rol ni su propio estado
+            estado.setEnabled(!propio);
+            cambios.marcarGuardado();
+        }
+
+        void limpiar() {
+            for (JTextField c : new JTextField[]{nombre, identidad, telefono, correo, usuario, clave}) {
+                c.setText("");
+            }
+            rol.setSelectedIndex(0);
+            estado.setSelectedIndex(0);
+            cambios.marcarGuardado();
+        }
+
+        Fila leer(java.awt.Component origen) {
+            String n = nombre.getText().trim();
+            String p = new String(clave.getPassword());
+            Validador v = new Validador()
+                    .texto(nombre, "El nombre", 5, true)
+                    .regla(n.isEmpty() || n.contains(" "), nombre, "Escriba nombre y apellido.")
+                    .identidad(identidad, "La identidad", false, true)
+                    .telefono(telefono, true)
+                    .correo(correo, true)
+                    .regla(usuario.getText().trim().length() >= 3, usuario, "El nombre de usuario debe tener al menos 3 caracteres.")
+                    .eleccion(rol, "Seleccione el rol.");
+            if (crear) {
+                v.regla(p.length() >= 8 && p.matches(".*[A-Za-z].*") && p.matches(".*\\d.*"), clave,
+                        "La contraseña inicial debe tener al menos 8 caracteres, con letras y números.");
+            }
+            if (!v.ok(origen)) {
+                return null;
+            }
+            Fila f = new Fila();
+            f.put("nombre", n);
+            f.put("identidad", identidad.getText().trim());
+            f.put("telefono", telefono.getText().trim());
+            f.put("correo", correo.getText().trim());
+            f.put("usuario", usuario.getText().trim());
+            f.put("password", p);
+            f.put("id_rol", UI.valorEntero(rol));
+            f.put("estado", UI.valor(estado));
+            return f;
         }
     }
 }
